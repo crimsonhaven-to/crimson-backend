@@ -7,17 +7,40 @@ them in its thread pool.
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional
+from datetime import timedelta
+from typing import Dict, List, Optional, Tuple
 
 from psycopg.types.json import Jsonb
 
+from core.clock import utc_now
 from core.db_pool import get_connection
 
 # A long inbox is paged by nobody: the oldest quiet chats simply drop off.
 INBOX_LIMIT = 200
 
 
+def _like(term: str) -> str:
+    """Handles are full of underscores, which LIKE would read as a wildcard."""
+    escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
 class MessagingStore:
+    # --- directory ---------------------------------------------------------
+    def directory(self, search: str, limit: int, offset: int) -> Tuple[List[Dict], int]:
+        """Members without a handle cannot be messaged, so they are not listed."""
+        where = "WHERE handle IS NOT NULL AND (handle ILIKE %s OR username ILIKE %s)"
+        like = _like(search)
+        with get_connection() as conn:
+            rows = conn.execute(
+                f"SELECT handle, username FROM accounts {where} ORDER BY handle LIMIT %s OFFSET %s",
+                (like, like, limit, offset),
+            ).fetchall()
+            total = conn.execute(
+                f"SELECT COUNT(*) AS n FROM accounts {where}", (like, like)
+            ).fetchone()["n"]
+        return rows, total
+
     # --- members -----------------------------------------------------------
     def members_by_handles(self, handles: List[str]) -> List[Dict]:
         with get_connection() as conn:
@@ -253,6 +276,42 @@ class MessagingStore:
                 "DELETE FROM messaging_blocks WHERE user_id = %s AND blocked_id = %s",
                 (user_id, blocked_id),
             )
+
+    # --- admin -------------------------------------------------------------
+    def admin_overview(self) -> Dict:
+        """Counts only: the dashboard never reads what members wrote."""
+        now = utc_now()
+        day, week = now - timedelta(days=1), now - timedelta(days=7)
+        stats: Dict = {}
+        with get_connection() as conn:
+            stats.update(conn.execute(
+                """
+                SELECT COUNT(*) FILTER (WHERE handle IS NOT NULL) AS members_with_handle,
+                       COUNT(*)                                   AS members_total
+                FROM accounts
+                """
+            ).fetchone())
+            stats.update(conn.execute(
+                """
+                SELECT COUNT(*) FILTER (WHERE kind = 'direct') AS rooms_direct,
+                       COUNT(*) FILTER (WHERE kind = 'group')  AS rooms_group
+                FROM messaging_rooms
+                """
+            ).fetchone())
+            stats.update(conn.execute(
+                """
+                SELECT COUNT(*)                                        AS messages_total,
+                       COUNT(*) FILTER (WHERE created_at >= %s)        AS messages_24h,
+                       COUNT(*) FILTER (WHERE created_at >= %s)        AS messages_7d,
+                       COUNT(DISTINCT sender_id) FILTER (WHERE created_at >= %s) AS senders_7d
+                FROM messaging_messages
+                """,
+                (day, week, week),
+            ).fetchone())
+            stats.update(conn.execute(
+                "SELECT COUNT(*) AS blocks_total FROM messaging_blocks"
+            ).fetchone())
+        return stats
 
 
 store = MessagingStore()

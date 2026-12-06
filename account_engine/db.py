@@ -61,8 +61,8 @@ def _account_search(search: Optional[str]) -> Tuple[str, list]:
     like = f"%{term}%"
     return (
         "WHERE a.email ILIKE %s OR a.label ILIKE %s OR a.username ILIKE %s"
-        " OR CAST(a.user_id AS TEXT) = %s",
-        [like, like, like, term],
+        " OR a.handle ILIKE %s OR CAST(a.user_id AS TEXT) = %s",
+        [like, like, like, f"%{term.lstrip('@')}%", term],
     )
 
 
@@ -321,13 +321,14 @@ class AccountStore:
         with get_connection() as conn:
             rows = conn.execute(
                 f"""
-                SELECT a.user_id, a.email, a.label, a.username, a.email_verified, a.is_admin,
+                SELECT a.user_id, a.email, a.label, a.username, a.handle, a.email_verified, a.is_admin,
                        a.chat_enabled, a.chat_monthly_token_budget, a.music_enabled,
                        (a.public_key IS NOT NULL) AS has_mnemonic,
                        a.created_at, a.last_login_at,
                        (SELECT COUNT(*) FROM favorites f WHERE f.user_id = a.user_id) AS favorites_count,
                        (SELECT COUNT(*) FROM watch_progress w WHERE w.user_id = a.user_id) AS progress_count,
-                       (SELECT COUNT(*) FROM sessions s WHERE s.user_id = a.user_id AND s.expires_at > %s) AS sessions_count
+                       (SELECT COUNT(*) FROM sessions s WHERE s.user_id = a.user_id AND s.expires_at > %s) AS sessions_count,
+                       (SELECT COUNT(*) FROM messaging_messages m WHERE m.sender_id = a.user_id) AS messages_sent
                 FROM accounts a
                 {where}
                 ORDER BY a.created_at DESC
