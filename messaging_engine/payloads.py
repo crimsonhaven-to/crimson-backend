@@ -48,3 +48,28 @@ def room_payload(row: dict) -> dict:
         "last_message": last,
         "last_message_at": row["last_message_at"].isoformat(),
     }
+
+
+# Long enough for a lock screen line, short enough that a pasted essay stays one.
+NOTIFICATION_TEXT = 140
+
+
+def _card_text(card: dict) -> str:
+    return f"Sent a song: {card['title']}" if card["kind"] == "song" else f"Sent {card['title']}"
+
+
+def notification_payload(row: dict) -> dict:
+    """Titled and worded here, so the client and the Android app's background
+    check show the same popup."""
+    if row["sender_handle"]:
+        sender = row["sender_username"] or f"@{row['sender_handle']}"
+    else:
+        sender = "A former member"
+    text = row["body"] or _card_text(row["attachment"])
+    if row["kind"] == "group":
+        title, text = row["name"], f"{sender}: {text}"
+    else:
+        title = sender
+    if len(text) > NOTIFICATION_TEXT:
+        text = text[: NOTIFICATION_TEXT - 1].rstrip() + "…"
+    return {"id": row["id"], "room_id": row["room_id"], "title": title, "text": text}

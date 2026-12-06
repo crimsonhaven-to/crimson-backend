@@ -52,6 +52,9 @@ PUBLIC_PREFIXES = (
     "/music_art",
     "/music_playlist_art",
     "/app/download",
+    # The Android app's background check carries a notify token, not a session;
+    # the route checks it.
+    "/notify/",
 )
 
 

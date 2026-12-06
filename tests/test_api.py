@@ -69,6 +69,8 @@ PUBLIC_ROUTES = {
     ("GET", "/subtitles_proxy"),
     # A browser download of the desktop app, signed by the members-only /app/release.
     ("GET", "/app/download/{name}"),
+    # The Android app's background message check, gated by its own notify token.
+    ("GET", "/notify/messages"),
 
     ("GET", "/changelog"),
     ("GET", "/metrics"),
