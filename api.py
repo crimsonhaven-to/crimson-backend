@@ -39,7 +39,9 @@ from local_engine import (
 )
 from manga_engine import routes as manga_routes
 from messaging_engine import (
+    admin_routes as messaging_admin,
     block_routes as messaging_blocks,
+    directory_routes as messaging_directory,
     message_routes as messaging_messages,
     room_routes as messaging_rooms,
 )
@@ -126,6 +128,7 @@ for module in (
     messaging_rooms,
     messaging_messages,
     messaging_blocks,
+    messaging_directory,
     metrics_routes,
     account_admin,
     apikey_admin,
@@ -135,6 +138,7 @@ for module in (
     download_admin,
     chat_admin,
     music_admin,
+    messaging_admin,
     telemetry_admin,
     playback_admin,
     system_admin,
