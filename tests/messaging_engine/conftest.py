@@ -4,9 +4,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from account_engine.deps import require_user
+from account_engine.deps import bearer_token, require_user
 from core.rate_limit import limiter
-from messaging_engine import block_routes, directory_routes, message_routes, room_routes
+from messaging_engine import block_routes, directory_routes, message_routes, notify_routes, room_routes
 from messaging_engine.db import store
 
 NOW = datetime(2026, 11, 20, tzinfo=timezone.utc)
@@ -42,7 +42,8 @@ def client(caller, monkeypatch):
     monkeypatch.setattr(store, "blocked_by_any", lambda user_id, others: [])
     app = FastAPI()
     app.state.limiter = limiter
-    for module in (room_routes, message_routes, block_routes, directory_routes):
+    for module in (room_routes, message_routes, block_routes, directory_routes, notify_routes):
         app.include_router(module.router)
     app.dependency_overrides[require_user] = lambda: caller
+    app.dependency_overrides[bearer_token] = lambda: "session-token"
     return TestClient(app)

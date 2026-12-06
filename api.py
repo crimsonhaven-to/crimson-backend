@@ -43,6 +43,7 @@ from messaging_engine import (
     block_routes as messaging_blocks,
     directory_routes as messaging_directory,
     message_routes as messaging_messages,
+    notify_routes as messaging_notify,
     room_routes as messaging_rooms,
 )
 from music_engine import admin_routes as music_admin
@@ -129,6 +130,7 @@ for module in (
     messaging_messages,
     messaging_blocks,
     messaging_directory,
+    messaging_notify,
     metrics_routes,
     account_admin,
     apikey_admin,

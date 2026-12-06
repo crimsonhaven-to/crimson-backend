@@ -7,16 +7,22 @@ them in its thread pool.
 
 from __future__ import annotations
 
+import hashlib
+import secrets
 from datetime import timedelta
 from typing import Dict, List, Optional, Tuple
 
 from psycopg.types.json import Jsonb
 
-from core.clock import utc_now
+from core.clock import utc_now, utc_now_iso
 from core.db_pool import get_connection
 
 # A long inbox is paged by nobody: the oldest quiet chats simply drop off.
 INBOX_LIMIT = 200
+
+
+def _hash(raw: str) -> str:
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
 def _like(term: str) -> str:
@@ -249,6 +255,77 @@ class MessagingStore:
                 (user_id,),
             ).fetchone()
         return row["n"]
+
+    # --- notifications -----------------------------------------------------
+    def new_messages(self, user_id: int, after: int, limit: int) -> List[Dict]:
+        """Messages newer than ``after`` that the member has not read, oldest
+        first. Their own messages and those of members they blocked never
+        notify; a message read on another device no longer does either."""
+        with get_connection() as conn:
+            return conn.execute(
+                """
+                SELECT x.id, x.room_id, x.body, x.attachment, r.kind, r.name,
+                       a.handle AS sender_handle, a.username AS sender_username
+                FROM messaging_members m
+                JOIN messaging_messages x
+                  ON x.room_id = m.room_id AND x.id > GREATEST(%s, m.last_read_id)
+                JOIN messaging_rooms r ON r.id = m.room_id
+                LEFT JOIN accounts a ON a.user_id = x.sender_id
+                WHERE m.user_id = %s AND x.sender_id IS DISTINCT FROM m.user_id
+                  AND NOT EXISTS (
+                      SELECT 1 FROM messaging_blocks b
+                      WHERE b.user_id = m.user_id AND b.blocked_id = x.sender_id
+                  )
+                ORDER BY x.id LIMIT %s
+                """,
+                (after, user_id, limit),
+            ).fetchall()
+
+    def latest_message_id(self, user_id: int) -> int:
+        with get_connection() as conn:
+            return conn.execute(
+                """
+                SELECT COALESCE(MAX(x.id), 0) AS id FROM messaging_members m
+                JOIN messaging_messages x ON x.room_id = m.room_id
+                WHERE m.user_id = %s
+                """,
+                (user_id,),
+            ).fetchone()["id"]
+
+    def create_notify_token(self, session_token: str, user_id: int) -> str:
+        raw = secrets.token_urlsafe(32)
+        with get_connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO messaging_notify_tokens (token_hash, session_hash, user_id)
+                VALUES (%s, %s, %s)
+                ON CONFLICT (session_hash) DO UPDATE
+                SET token_hash = EXCLUDED.token_hash, created_at = now(), last_used_at = NULL
+                """,
+                (_hash(raw), _hash(session_token), user_id),
+            )
+        return raw
+
+    def delete_notify_token(self, session_token: str) -> None:
+        with get_connection() as conn:
+            conn.execute(
+                "DELETE FROM messaging_notify_tokens WHERE session_hash = %s",
+                (_hash(session_token),),
+            )
+
+    def user_for_notify_token(self, raw: str) -> Optional[Dict]:
+        """The token's member while the session that minted it is alive."""
+        with get_connection() as conn:
+            return conn.execute(
+                """
+                UPDATE messaging_notify_tokens t SET last_used_at = now()
+                FROM sessions s, accounts a
+                WHERE t.token_hash = %s AND s.token_hash = t.session_hash
+                  AND s.expires_at > %s AND a.user_id = t.user_id
+                RETURNING a.user_id, a.handle, a.username
+                """,
+                (_hash(raw), utc_now_iso()),
+            ).fetchone()
 
     # --- blocks ------------------------------------------------------------
     def blocks(self, user_id: int) -> List[Dict]:
