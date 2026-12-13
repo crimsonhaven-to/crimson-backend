@@ -23,6 +23,7 @@ from .schemas import (
     PlaylistUpdate,
     SongAdd,
     SpotifyConnect,
+    YoutubePlaylistImport,
 )
 from .spotify import LIKED_ID, SCOPES, SpotifyAuthError, SpotifyClient, SpotifyError
 
@@ -166,6 +167,18 @@ async def create_local_playlist(
     return {"success": True, **await library.create_local(user["user_id"], body.name.strip())}
 
 
+@router.post("/playlists/youtube")
+@limiter.limit("10/minute")
+async def import_youtube_playlist(
+    request: Request, body: YoutubePlaylistImport, user: dict = Depends(require_music_user)
+):
+    try:
+        result = await library.import_youtube(user["user_id"], body.url, body.limit)
+    except _USER_ERRORS as e:
+        raise _error(e)
+    return {"success": True, **result}
+
+
 @router.get("/all-titles")
 async def all_titles(request: Request, user: dict = Depends(require_music_user)):
     rows = await asyncio.to_thread(store.all_titles, user["user_id"])
@@ -198,7 +211,12 @@ async def update_playlist(
     body: PlaylistUpdate,
     user: dict = Depends(require_music_user),
 ):
-    await _owned_playlist(user, playlist_id)
+    playlist = await _owned_playlist(user, playlist_id)
+    if body.sync_enabled and library.generated_playlist_id(playlist):
+        raise HTTPException(
+            status_code=400,
+            detail="YouTube generated playlists change on every read and cannot be kept in sync.",
+        )
     await asyncio.to_thread(
         store.update_playlist, user["user_id"], playlist_id, sync_enabled=body.sync_enabled
     )
@@ -288,6 +306,26 @@ async def add_song(
     except _USER_ERRORS as e:
         raise _error(e)
     return {"success": True, **result}
+
+
+@router.post("/playlists/{playlist_id}/youtube")
+@limiter.limit("10/minute")
+async def add_youtube_playlist(
+    request: Request,
+    playlist_id: int,
+    body: YoutubePlaylistImport,
+    user: dict = Depends(require_music_user),
+):
+    playlist = await _owned_playlist(user, playlist_id)
+    try:
+        result = await library.add_youtube_contents(playlist, body.url, body.limit)
+    except _USER_ERRORS as e:
+        raise _error(e)
+    return {
+        "success": True,
+        **result,
+        "playlist": playlist_payload(result["playlist"], _base(request)),
+    }
 
 
 @router.delete("/playlists/{playlist_id}/tracks/{track_id}")

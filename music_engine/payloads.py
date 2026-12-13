@@ -43,7 +43,13 @@ def playlist_payload(row: dict, base: str) -> dict:
     its import brought. The upload time rides in the link so a new cover is not
     served from the day-long cache of the old one."""
     custom = row.get("custom_cover_at")
-    payload = {**row, "custom_cover": bool(custom)}
+    payload = {
+        **row,
+        "custom_cover": bool(custom),
+        "generated": bool(
+            row.get("source") == "youtube" and (row.get("spotify_id") or "").startswith("RD")
+        ),
+    }
     if custom:
         link = links.signed_path(links.PLAYLIST_ART, row["id"])
         payload["cover_url"] = f"{base}{link}&v={quote(custom)}"

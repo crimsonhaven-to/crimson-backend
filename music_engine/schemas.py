@@ -20,6 +20,11 @@ class PlaylistImport(BaseModel):
     playlist: str = Field(..., min_length=1, max_length=500)
 
 
+class YoutubePlaylistImport(BaseModel):
+    url: str = Field(..., pattern=r"^https://", max_length=1000)
+    limit: int | None = Field(None, ge=1, le=50)
+
+
 class CsvImport(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
     csv: str = Field(..., min_length=1, max_length=5_000_000)

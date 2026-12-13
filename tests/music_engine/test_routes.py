@@ -133,3 +133,89 @@ def test_an_oversized_cover_is_refused(client, own_playlist):
     huge = b"\xff\xd8\xff" + b"\x00" * (routes.covers.MAX_BYTES + 10)
     assert client.put("/music/playlists/2/cover", content=huge).status_code == 400
     assert own_playlist == []
+
+
+def test_youtube_playlist_import_route_and_schema(client, monkeypatch):
+    seen = []
+
+    async def fake_import(user_id, url, limit):
+        seen.append((user_id, url, limit))
+        return {
+            "playlist": {"id": 9, "source": "youtube", "spotify_id": "PL1", "name": "YT"},
+            "total": 2,
+            "added": 2,
+            "removed": 0,
+        }
+
+    monkeypatch.setattr(routes.library, "import_youtube", fake_import)
+    url = "https://www.youtube.com/playlist?list=PL1"
+    assert client.post("/music/playlists/youtube", json={"url": "http://youtu.be/x"}).status_code == 422
+    assert client.post("/music/playlists/youtube", json={"url": url, "limit": 0}).status_code == 422
+    assert client.post("/music/playlists/youtube", json={"url": url, "limit": 51}).status_code == 422
+
+    res = client.post("/music/playlists/youtube", json={"url": url, "limit": 50})
+    assert res.status_code == 200
+    assert res.json()["success"] is True
+    assert res.json()["playlist"]["id"] == 9
+    assert seen == [(1, url, 50)]
+
+    async def broken(user_id, url, limit):
+        raise ProviderError("yt-dlp failed")
+
+    monkeypatch.setattr(routes.library, "import_youtube", broken)
+    assert client.post("/music/playlists/youtube", json={"url": url}).status_code == 502
+
+
+def test_add_youtube_contents_route_and_schema(client, monkeypatch):
+    playlist = {"id": 3, "source": "local", "spotify_id": None, "cover_url": None, "custom_cover_at": None}
+    monkeypatch.setattr(routes.store, "get_playlist", lambda user_id, playlist_id: playlist)
+    seen = []
+
+    async def fake_add(pl, url, limit):
+        seen.append((pl["id"], url, limit))
+        return {"total": 4, "added": 3, "playlist": pl}
+
+    monkeypatch.setattr(routes.library, "add_youtube_contents", fake_add)
+    url = "https://www.youtube.com/playlist?list=PL1"
+    assert client.post("/music/playlists/3/youtube", json={"url": url, "limit": 0}).status_code == 422
+    assert client.post("/music/playlists/3/youtube", json={"url": url, "limit": 51}).status_code == 422
+
+    res = client.post("/music/playlists/3/youtube", json={"url": url, "limit": 25})
+    assert res.status_code == 200
+    body = res.json()
+    assert (body["success"], body["total"], body["added"]) == (True, 4, 3)
+    assert body["playlist"]["id"] == 3
+    assert body["playlist"]["generated"] is False
+    assert seen == [(3, url, 25)]
+
+
+def test_generated_youtube_playlist_cannot_enable_sync(client, monkeypatch):
+    generated = {
+        "id": 4,
+        "source": "youtube",
+        "spotify_id": "RDabc",
+        "cover_url": None,
+        "custom_cover_at": None,
+        "sync_enabled": False,
+    }
+    monkeypatch.setattr(routes.store, "get_playlist", lambda user_id, playlist_id: generated)
+    updated = []
+    monkeypatch.setattr(
+        routes.store,
+        "update_playlist",
+        lambda user_id, playlist_id, *, sync_enabled: updated.append((playlist_id, sync_enabled)),
+    )
+
+    res = client.patch("/music/playlists/4", json={"sync_enabled": True})
+    assert res.status_code == 400
+    assert updated == []
+
+    res_off = client.patch("/music/playlists/4", json={"sync_enabled": False})
+    assert res_off.status_code == 200
+    assert updated == [(4, False)]
+
+    normal = {**generated, "spotify_id": "PLabc"}
+    monkeypatch.setattr(routes.store, "get_playlist", lambda user_id, playlist_id: normal)
+    res_normal = client.patch("/music/playlists/4", json={"sync_enabled": True})
+    assert res_normal.status_code == 200
+    assert updated[-1] == (4, True)

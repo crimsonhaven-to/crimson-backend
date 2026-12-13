@@ -1,11 +1,12 @@
 """Importing and syncing playlists into the library.
 
-Four ways in, one way to store:
+Five ways in, one way to store:
 
 | Source | Reads | Syncs | Needs |
 | --- | --- | --- | --- |
 | ``spotify`` | the Web API, private playlists and Liked Songs | yes | a connected Spotify app (Premium) |
 | ``public`` | the public embed, first 100 tracks, no album | yes | the music provider |
+| ``youtube`` | a public YouTube playlist or generated mix | yes (except generated mixes) | the music provider |
 | ``csv`` | an Exportify file | no | nothing |
 | ``local`` | nothing: the member adds songs found by search | no | the music provider |
 
@@ -21,6 +22,7 @@ import logging
 import re
 from datetime import timedelta
 from typing import Optional
+from urllib.parse import parse_qs, quote, urlparse
 
 from account_engine.db import store as account_store
 from core.clock import utc_now
@@ -35,8 +37,12 @@ logger = logging.getLogger("crimson.music.library")
 
 SPOTIFY = "spotify"
 PUBLIC = "public"
+YOUTUBE = "youtube"
 CSV = "csv"
 LOCAL = "local"
+
+YOUTUBE_GENERATED_DEFAULT_LIMIT = 25
+YOUTUBE_MAX_LIMIT = 50
 
 SYNC_INTERVAL = timedelta(hours=6)
 
@@ -62,15 +68,60 @@ def parse_playlist_id(value: str) -> Optional[str]:
     return match.group(1) if match else None
 
 
+def generated_playlist_id(playlist_or_id: dict | str | None) -> bool:
+    """True when a stored YouTube playlist external id is an auto-generated mix."""
+    if isinstance(playlist_or_id, dict):
+        if "source" in playlist_or_id and playlist_or_id["source"] != YOUTUBE:
+            return False
+        external_id = playlist_or_id.get("spotify_id")
+    else:
+        external_id = playlist_or_id
+    return bool(external_id and external_id.startswith("RD"))
+
+
+def youtube_list_id(url: str) -> Optional[str]:
+    """The ``list`` query parameter of a YouTube link, if present."""
+    query = parse_qs(urlparse((url or "").strip()).query)
+    values = query.get("list")
+    return values[0].strip() if values and values[0].strip() else None
+
+
+def is_generated_youtube_url(url: str) -> bool:
+    """True when a YouTube link points at an auto-generated mix or radio."""
+    query = parse_qs(urlparse((url or "").strip()).query)
+    list_id = (query.get("list") or [""])[0]
+    if list_id.startswith("RD"):
+        return True
+    return any(v == "1" for v in query.get("start_radio", []))
+
+
+def youtube_url(external_id: str) -> str:
+    return f"https://www.youtube.com/playlist?list={quote(external_id, safe='')}"
+
+
+def _youtube_limit(url: str, limit: Optional[int]) -> Optional[int]:
+    if limit is not None:
+        if limit < 1 or limit > YOUTUBE_MAX_LIMIT:
+            raise LibraryError(f"Choose between 1 and {YOUTUBE_MAX_LIMIT} songs.")
+        return limit
+    if is_generated_youtube_url(url):
+        return YOUTUBE_GENERATED_DEFAULT_LIMIT
+    return None
+
+
 def track_key(track: ImportedTrack) -> str:
-    """The Spotify id when there is one. Otherwise the ISRC, and failing that a
-    hash of what a person would recognise the song by."""
+    """The recording URL when the source gave one directly. Otherwise the
+    Spotify id, the ISRC, and failing that a hash of what a person would
+    recognise the song by."""
+    if track.url:
+        return search_key(track.url)
     if track.spotify_id:
         return track.spotify_id
     if track.isrc:
         return f"isrc:{track.isrc.upper()}"
     seconds = round(track.duration_ms / 1000)
-    raw = f"{track.artists[0].lower()}|{track.title.lower()}|{seconds}"
+    artist = track.artists[0].lower() if track.artists else ""
+    raw = f"{artist}|{track.title.lower()}|{seconds}"
     return "meta:" + hashlib.sha1(raw.encode("utf-8")).hexdigest()[:20]
 
 
@@ -100,7 +151,14 @@ async def _read(source: str, user_id: int, spotify_id: str) -> ImportedPlaylist:
         return await SpotifyClient(user_id).playlist(spotify_id)
     provider = get_provider()
     if provider is None:
+        if source == YOUTUBE:
+            raise LibraryError(
+                "This server has no music provider, so YouTube links cannot be read."
+            )
         raise LibraryError("This server has no music provider, so public links cannot be read.")
+    if source == YOUTUBE:
+        limit = YOUTUBE_MAX_LIMIT if generated_playlist_id(spotify_id) else None
+        return await provider.youtube_playlist(youtube_url(spotify_id), limit=limit)
     return await provider.public_playlist(spotify_id)
 
 
@@ -139,6 +197,21 @@ async def import_csv(user_id: int, name: str, text: str) -> dict:
     tracks = parse_csv(text)
     playlist = ImportedPlaylist(name=name, tracks=tracks)
     return await _store(user_id, CSV, None, playlist, sync_enabled=False)
+
+
+async def import_youtube(user_id: int, url: str, limit: Optional[int] = None) -> dict:
+    effective_limit = _youtube_limit(url, limit)
+    provider = get_provider()
+    if provider is None:
+        raise LibraryError("This server has no music provider, so YouTube links cannot be read.")
+    playlist = await provider.youtube_playlist(url, effective_limit)
+    external_id = playlist.external_id or youtube_list_id(url)
+    if not external_id:
+        raise LibraryError("That link has no playlist id.")
+    generated = (
+        playlist.generated or is_generated_youtube_url(url) or generated_playlist_id(external_id)
+    )
+    return await _store(user_id, YOUTUBE, external_id, playlist, sync_enabled=not generated)
 
 
 async def create_local(user_id: int, name: str) -> dict:
@@ -180,6 +253,22 @@ async def add_song(playlist: dict, url: str, song: ImportedTrack) -> dict:
     return result
 
 
+async def add_youtube_contents(
+    playlist: dict, url: str, limit: Optional[int] = None
+) -> dict:
+    _require_local(playlist)
+    effective_limit = _youtube_limit(url, limit)
+    provider = get_provider()
+    if provider is None:
+        raise LibraryError("This server has no music provider, so YouTube links cannot be read.")
+    fetched = await provider.youtube_playlist(url, effective_limit)
+    entries = [(search_key(track.url), track, track.url) for track in fetched.tracks if track.url]
+    summary = await asyncio.to_thread(store.add_songs, playlist["id"], entries)
+    if summary["added"]:
+        await asyncio.to_thread(write_playlist_file, playlist)
+    return {"total": summary["total"], "added": summary["added"], "playlist": playlist}
+
+
 async def remove_song(playlist: dict, track_id: int) -> bool:
     _require_local(playlist)
     removed = await asyncio.to_thread(store.remove_song, playlist["id"], track_id)
@@ -203,7 +292,13 @@ async def sync(playlist: dict) -> dict:
                 )
                 return {"unchanged": True}
         fresh = await _read(source, playlist["user_id"], spotify_id)
-        return await _store(playlist["user_id"], source, spotify_id, fresh, sync_enabled=True)
+        return await _store(
+            playlist["user_id"],
+            source,
+            spotify_id,
+            fresh,
+            sync_enabled=bool(playlist.get("sync_enabled", True)),
+        )
     except Exception as e:
         await asyncio.to_thread(store.mark_synced, playlist["id"], snapshot_id=None, error=str(e))
         raise

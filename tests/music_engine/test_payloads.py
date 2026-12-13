@@ -45,3 +45,11 @@ def test_a_custom_cover_replaces_the_imported_one_and_busts_the_cache():
     assert first["cover_url"].startswith("https://api/music_playlist_art/9?e=")
     assert first["custom_cover"] is True
     assert first["cover_url"] != second["cover_url"]
+
+
+def test_playlist_payload_flags_generated_youtube_mixes():
+    base = {"id": 1, "name": "Mix", "cover_url": None, "custom_cover_at": None}
+    assert payloads.playlist_payload({**base, "source": "youtube", "spotify_id": "RD123"}, "https://api")["generated"] is True
+    assert payloads.playlist_payload({**base, "source": "youtube", "spotify_id": "PL123"}, "https://api")["generated"] is False
+    assert payloads.playlist_payload({**base, "source": "youtube", "spotify_id": None}, "https://api")["generated"] is False
+    assert payloads.playlist_payload({**base, "source": "spotify", "spotify_id": "RD123"}, "https://api")["generated"] is False
