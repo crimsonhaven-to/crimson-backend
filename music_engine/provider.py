@@ -33,6 +33,7 @@ class ImportedTrack:
     added_at: Optional[str] = None
     spotify_artist_ids: list[str] = field(default_factory=list)
     genres: list[str] = field(default_factory=list)
+    url: Optional[str] = None
 
 
 @dataclass
@@ -42,6 +43,8 @@ class ImportedPlaylist:
     description: str = ""
     cover_url: Optional[str] = None
     snapshot_id: Optional[str] = None
+    external_id: Optional[str] = None
+    generated: bool = False
 
 
 @dataclass
@@ -111,6 +114,12 @@ class MusicProvider(Protocol):
     async def public_playlist(self, playlist_id: str) -> ImportedPlaylist:
         """A public Spotify playlist read without an account, for users whose
         Spotify cannot use the Web API."""
+        ...
+
+    async def youtube_playlist(self, url: str, limit: Optional[int]) -> ImportedPlaylist:
+        """A public YouTube playlist or generated mix. Only the operator's
+        YouTube overlay implements this; the public backend has no provider
+        implementation."""
         ...
 
 

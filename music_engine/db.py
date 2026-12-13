@@ -465,8 +465,9 @@ class MusicStore:
                     INSERT INTO music_tracks
                         (track_key, spotify_id, isrc, title, artists, album, album_artist,
                          track_number, disc_number, release_date, duration_ms, cover_url,
-                         spotify_artist_ids, genres, created_at, updated_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                         match_url, tags_from_source, spotify_artist_ids, genres,
+                         created_at, updated_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT (track_key) DO UPDATE SET
                         spotify_id = COALESCE(music_tracks.spotify_id, EXCLUDED.spotify_id),
                         isrc = COALESCE(music_tracks.isrc, EXCLUDED.isrc),
@@ -494,6 +495,7 @@ class MusicStore:
                         key, track.spotify_id, track.isrc, track.title, Jsonb(track.artists),
                         track.album, track.album_artist, track.track_number, track.disc_number,
                         track.release_date, track.duration_ms, track.cover_url,
+                        track.url, bool(track.url),
                         Jsonb(track.spotify_artist_ids), Jsonb(track.genres), now, now,
                     ),
                 ).fetchone()["id"]
@@ -569,6 +571,66 @@ class MusicStore:
                 "UPDATE music_playlists SET updated_at = %s WHERE id = %s", (now, playlist_id)
             )
         return {"track_id": track_id, "added": added is not None}
+
+    def add_songs(
+        self, playlist_id: int, entries: list[tuple[str, ImportedTrack, str]]
+    ) -> dict:
+        """Append songs with known recording URLs in one transaction, skipping
+        anything the playlist already holds. Reuses an existing track row by
+        ``match_url`` or ``track_key`` so nothing is downloaded twice."""
+        now = utc_now_iso()
+        added = 0
+        seen: set[int] = set()
+        with get_connection() as conn:
+            next_pos = conn.execute(
+                """
+                SELECT COALESCE(MAX(position) + 1, 0) AS next
+                FROM music_playlist_tracks WHERE playlist_id = %s
+                """,
+                (playlist_id,),
+            ).fetchone()["next"]
+            for key, track, url in entries:
+                existing = conn.execute(
+                    """
+                    SELECT id FROM music_tracks WHERE match_url = %s
+                    ORDER BY status = 'ready' DESC, id LIMIT 1
+                    """,
+                    (url,),
+                ).fetchone()
+                if existing:
+                    track_id = existing["id"]
+                else:
+                    track_id = conn.execute(
+                        """
+                        INSERT INTO music_tracks
+                            (track_key, title, artists, duration_ms, cover_url, match_url,
+                             match_manual, tags_from_source, created_at, updated_at)
+                        VALUES (%s, %s, %s, %s, %s, %s, TRUE, TRUE, %s, %s)
+                        ON CONFLICT (track_key) DO UPDATE SET updated_at = EXCLUDED.updated_at
+                        RETURNING id
+                        """,
+                        (key, track.title, Jsonb(track.artists), track.duration_ms,
+                         track.cover_url, url, now, now),
+                    ).fetchone()["id"]
+                if track_id in seen:
+                    continue
+                seen.add(track_id)
+                inserted = conn.execute(
+                    """
+                    INSERT INTO music_playlist_tracks (playlist_id, track_id, position, added_at)
+                    VALUES (%s, %s, %s, %s)
+                    ON CONFLICT (playlist_id, track_id) DO NOTHING
+                    RETURNING track_id
+                    """,
+                    (playlist_id, track_id, next_pos, now),
+                ).fetchone()
+                if inserted:
+                    next_pos += 1
+                    added += 1
+            conn.execute(
+                "UPDATE music_playlists SET updated_at = %s WHERE id = %s", (now, playlist_id)
+            )
+        return {"total": len(seen), "added": added}
 
     def remove_song(self, playlist_id: int, track_id: int) -> bool:
         """The playlist entry only; the song and its file stay in the library."""

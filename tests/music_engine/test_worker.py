@@ -45,6 +45,9 @@ class FakeProvider:
     async def public_playlist(self, playlist_id):
         raise NotImplementedError
 
+    async def youtube_playlist(self, url, limit=None):
+        raise NotImplementedError
+
 
 class FakeStore:
     def __init__(self):
@@ -109,7 +112,12 @@ async def test_an_auto_match_is_downloaded_and_published(env):
 
 async def test_a_known_url_skips_matching(env):
     _root, store = env
-    provider = FakeProvider(Match(kind="none"))
+
+    class NoMatch(FakeProvider):
+        async def match(self, track):
+            raise AssertionError("provider.match must not be called when match_url is set")
+
+    provider = NoMatch(Match(kind="none"))
     await worker_module.MusicWorker()._process(
         provider, {**TRACK, "match_url": "https://yt/manual"}, "x"
     )
