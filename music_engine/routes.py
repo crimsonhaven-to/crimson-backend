@@ -279,6 +279,11 @@ async def delete_playlist_cover(
 @limiter.limit("20/minute")
 async def sync_playlist(request: Request, playlist_id: int, user: dict = Depends(require_music_user)):
     playlist = await _owned_playlist(user, playlist_id)
+    if library.generated_playlist_id(playlist):
+        raise HTTPException(
+            status_code=400,
+            detail="YouTube generated playlists change on every read and cannot be synced.",
+        )
     try:
         result = await library.sync({**playlist, "snapshot_id": None})
     except _USER_ERRORS as e:

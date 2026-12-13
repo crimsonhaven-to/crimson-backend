@@ -219,3 +219,33 @@ def test_generated_youtube_playlist_cannot_enable_sync(client, monkeypatch):
     res_normal = client.patch("/music/playlists/4", json={"sync_enabled": True})
     assert res_normal.status_code == 200
     assert updated[-1] == (4, True)
+
+
+def test_a_generated_youtube_playlist_cannot_be_synced(client, monkeypatch):
+    generated = {
+        "id": 4,
+        "source": "youtube",
+        "spotify_id": "RDabc",
+        "cover_url": None,
+        "custom_cover_at": None,
+        "sync_enabled": False,
+    }
+    monkeypatch.setattr(routes.store, "get_playlist", lambda user_id, playlist_id: generated)
+    synced = []
+
+    async def fake_sync(playlist):
+        synced.append(playlist["id"])
+        return {"total": 0}
+
+    monkeypatch.setattr(routes.library, "sync", fake_sync)
+
+    res = client.post("/music/playlists/4/sync")
+    assert res.status_code == 400
+    assert "generated" in res.json()["detail"]
+    assert synced == []
+
+    normal = {**generated, "spotify_id": "PLabc"}
+    monkeypatch.setattr(routes.store, "get_playlist", lambda user_id, playlist_id: normal)
+    res_normal = client.post("/music/playlists/4/sync")
+    assert res_normal.status_code == 200
+    assert synced == [4]

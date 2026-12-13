@@ -292,13 +292,7 @@ async def sync(playlist: dict) -> dict:
                 )
                 return {"unchanged": True}
         fresh = await _read(source, playlist["user_id"], spotify_id)
-        return await _store(
-            playlist["user_id"],
-            source,
-            spotify_id,
-            fresh,
-            sync_enabled=bool(playlist.get("sync_enabled", True)),
-        )
+        return await _store(playlist["user_id"], source, spotify_id, fresh, sync_enabled=True)
     except Exception as e:
         await asyncio.to_thread(store.mark_synced, playlist["id"], snapshot_id=None, error=str(e))
         raise
