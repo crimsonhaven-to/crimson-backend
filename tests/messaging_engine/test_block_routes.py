@@ -6,7 +6,8 @@ from messaging_engine.db import store
 def test_finding_a_member_says_if_you_blocked_them(client, monkeypatch):
     monkeypatch.setattr(store, "has_blocked", lambda user_id, other_id: other_id == 2)
     assert client.get("/messages/members/Ami").json() == {
-        "handle": "ami", "username": None, "blocked": True,
+        "handle": "ami", "username": None, "avatar_url": "/avatars/ami-picture-token",
+        "blocked": True,
     }
     assert client.get("/messages/members/nobody").status_code == 404
 

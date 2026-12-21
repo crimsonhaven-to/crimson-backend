@@ -47,6 +47,10 @@ EVENT_TYPES = (
     "session_revoked",          # the owner signed a session out
     "account_delete_failed",    # account deletion refused (bad confirmation)
     "account_deleted",          # the owner deleted their account
+    "owner_proof_failed",       # a credential-changing action refused (bad confirmation)
+    "email_linked",             # a mnemonic account added an email and password
+    "encryption_key_created",   # the owner made a new message encryption key
+    "encryption_unlocks_changed",  # the owner added or replaced a way to unlock that key
 )
 
 # 'failure' marks every denial, which is the attack signal; 'info' is for
@@ -388,6 +392,10 @@ USER_VISIBLE_EVENTS = (
     "session_revoked",
     "account_delete_failed",
     "account_deleted",
+    "owner_proof_failed",
+    "email_linked",
+    "encryption_key_created",
+    "encryption_unlocks_changed",
 )
 
 

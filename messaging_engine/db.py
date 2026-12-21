@@ -1,8 +1,12 @@
 """Messaging storage: rooms, their members, messages and blocks.
 
-The schema is ``migrations/014_member_messages.sql``. Synchronous psycopg on the
-shared pool, like the other stores; the routes are plain ``def`` so FastAPI runs
-them in its thread pool.
+The schema is ``migrations/014_member_messages.sql``, with encrypted messages
+from ``020_message_encryption.sql``. Synchronous psycopg on the shared pool, like
+the other stores; the routes are plain ``def`` so FastAPI runs them in its thread
+pool.
+
+Every member row carries ``avatar_token`` and every message row the envelope and
+the public key it was sent with, so one query answers what the client shows.
 """
 
 from __future__ import annotations
@@ -20,6 +24,8 @@ from core.db_pool import get_connection
 # A long inbox is paged by nobody: the oldest quiet chats simply drop off.
 INBOX_LIMIT = 200
 
+_AVATAR_JOIN = "LEFT JOIN account_avatars av ON av.user_id = a.user_id"
+
 
 def _hash(raw: str) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
@@ -35,15 +41,16 @@ class MessagingStore:
     # --- directory ---------------------------------------------------------
     def directory(self, search: str, limit: int, offset: int) -> Tuple[List[Dict], int]:
         """Members without a handle cannot be messaged, so they are not listed."""
-        where = "WHERE handle IS NOT NULL AND (handle ILIKE %s OR username ILIKE %s)"
+        where = "WHERE a.handle IS NOT NULL AND (a.handle ILIKE %s OR a.username ILIKE %s)"
         like = _like(search)
         with get_connection() as conn:
             rows = conn.execute(
-                f"SELECT handle, username FROM accounts {where} ORDER BY handle LIMIT %s OFFSET %s",
+                "SELECT a.handle, a.username, av.token AS avatar_token FROM accounts a"
+                f" {_AVATAR_JOIN} {where} ORDER BY a.handle LIMIT %s OFFSET %s",
                 (like, like, limit, offset),
             ).fetchall()
             total = conn.execute(
-                f"SELECT COUNT(*) AS n FROM accounts {where}", (like, like)
+                f"SELECT COUNT(*) AS n FROM accounts a {where}", (like, like)
             ).fetchone()["n"]
         return rows, total
 
@@ -51,7 +58,8 @@ class MessagingStore:
     def members_by_handles(self, handles: List[str]) -> List[Dict]:
         with get_connection() as conn:
             return conn.execute(
-                "SELECT user_id, handle, username FROM accounts WHERE handle = ANY(%s)",
+                "SELECT a.user_id, a.handle, a.username, av.token AS avatar_token FROM accounts a"
+                f" {_AVATAR_JOIN} WHERE a.handle = ANY(%s)",
                 (handles,),
             ).fetchall()
 
@@ -129,6 +137,19 @@ class MessagingStore:
                 (room_id,),
             )
 
+    def member_keys(self, room_id: int) -> List[Dict]:
+        """Each member's live encryption key, or NULLs for one who has none yet."""
+        with get_connection() as conn:
+            return conn.execute(
+                """
+                SELECT mm.user_id, a.handle, k.key_id, k.public_key
+                FROM messaging_members mm JOIN accounts a ON a.user_id = mm.user_id
+                LEFT JOIN e2ee_keys k ON k.user_id = mm.user_id AND k.retired_at IS NULL
+                WHERE mm.room_id = %s ORDER BY mm.joined_at, a.user_id
+                """,
+                (room_id,),
+            ).fetchall()
+
     def member_ids(self, room_id: int) -> List[int]:
         with get_connection() as conn:
             rows = conn.execute(
@@ -149,16 +170,19 @@ class MessagingStore:
                          WHERE x.room_id = r.id AND x.id > m.last_read_id
                            AND x.sender_id IS DISTINCT FROM m.user_id) AS unread,
                        last.id AS last_id, last.body AS last_body,
-                       last.attachment AS last_attachment, last.created_at AS last_created_at,
+                       last.attachment AS last_attachment, last.envelope AS last_envelope,
+                       k.public_key AS last_sender_public_key, last.created_at AS last_created_at,
                        last.sender_id = m.user_id AS last_mine, a.handle AS last_handle,
-                       a.username AS last_username
+                       a.username AS last_username, av.token AS last_avatar_token
                 FROM messaging_members m
                 JOIN messaging_rooms r ON r.id = m.room_id
                 LEFT JOIN LATERAL (
-                    SELECT id, sender_id, body, attachment, created_at
+                    SELECT id, sender_id, body, attachment, envelope, created_at
                     FROM messaging_messages WHERE room_id = r.id ORDER BY id DESC LIMIT 1
                 ) last ON TRUE
                 LEFT JOIN accounts a ON a.user_id = last.sender_id
+                LEFT JOIN account_avatars av ON av.user_id = last.sender_id
+                LEFT JOIN e2ee_keys k ON k.key_id = last.envelope->>'sender_key'
                 WHERE m.user_id = %s {only_room}
                 ORDER BY r.last_message_at DESC
                 LIMIT %s
@@ -169,8 +193,9 @@ class MessagingStore:
                 return []
             members = conn.execute(
                 """
-                SELECT mm.room_id, a.user_id, a.handle, a.username
+                SELECT mm.room_id, a.user_id, a.handle, a.username, av.token AS avatar_token
                 FROM messaging_members mm JOIN accounts a ON a.user_id = mm.user_id
+                LEFT JOIN account_avatars av ON av.user_id = a.user_id
                 WHERE mm.room_id = ANY(%s) ORDER BY mm.joined_at, a.user_id
                 """,
                 ([r["id"] for r in rooms],),
@@ -187,9 +212,13 @@ class MessagingStore:
         """Oldest first. ``after`` is the poll for new ones, otherwise the newest
         page (older than ``before`` when given)."""
         select = """
-            SELECT x.id, x.body, x.attachment, x.created_at, x.sender_id = %s AS mine,
-                   a.handle AS sender_handle, a.username AS sender_username
-            FROM messaging_messages x LEFT JOIN accounts a ON a.user_id = x.sender_id
+            SELECT x.id, x.body, x.attachment, x.envelope, k.public_key AS sender_public_key,
+                   x.created_at, x.sender_id = %s AS mine, a.handle AS sender_handle,
+                   a.username AS sender_username, av.token AS sender_avatar_token
+            FROM messaging_messages x
+            LEFT JOIN accounts a ON a.user_id = x.sender_id
+            LEFT JOIN account_avatars av ON av.user_id = x.sender_id
+            LEFT JOIN e2ee_keys k ON k.key_id = x.envelope->>'sender_key'
             WHERE x.room_id = %s
         """
         with get_connection() as conn:
@@ -209,17 +238,16 @@ class MessagingStore:
                 ).fetchall()
         return list(reversed(rows))
 
-    def send(
-        self, room_id: int, sender_id: int, body: str, attachment: Optional[Dict]
-    ) -> Dict:
-        """Sending also reads up to your own message."""
+    def send(self, room_id: int, sender_id: int, envelope: Dict) -> Dict:
+        """Sending also reads up to your own message. The body stays empty: what
+        was said is only in the envelope, which the server cannot open."""
         with get_connection() as conn:
             row = conn.execute(
                 """
-                INSERT INTO messaging_messages (room_id, sender_id, body, attachment)
-                VALUES (%s, %s, %s, %s) RETURNING id, created_at
+                INSERT INTO messaging_messages (room_id, sender_id, envelope)
+                VALUES (%s, %s, %s) RETURNING id, created_at
                 """,
-                (room_id, sender_id, body, Jsonb(attachment) if attachment else None),
+                (room_id, sender_id, Jsonb(envelope)),
             ).fetchone()
             conn.execute(
                 "UPDATE messaging_rooms SET last_message_at = %s WHERE id = %s",
@@ -264,13 +292,15 @@ class MessagingStore:
         with get_connection() as conn:
             return conn.execute(
                 """
-                SELECT x.id, x.room_id, x.body, x.attachment, r.kind, r.name,
+                SELECT x.id, x.room_id, x.body, x.attachment, x.envelope,
+                       k.public_key AS sender_public_key, r.kind, r.name,
                        a.handle AS sender_handle, a.username AS sender_username
                 FROM messaging_members m
                 JOIN messaging_messages x
                   ON x.room_id = m.room_id AND x.id > GREATEST(%s, m.last_read_id)
                 JOIN messaging_rooms r ON r.id = m.room_id
                 LEFT JOIN accounts a ON a.user_id = x.sender_id
+                LEFT JOIN e2ee_keys k ON k.key_id = x.envelope->>'sender_key'
                 WHERE m.user_id = %s AND x.sender_id IS DISTINCT FROM m.user_id
                   AND NOT EXISTS (
                       SELECT 1 FROM messaging_blocks b
@@ -332,8 +362,9 @@ class MessagingStore:
         with get_connection() as conn:
             return conn.execute(
                 """
-                SELECT a.handle, a.username FROM messaging_blocks b
+                SELECT a.handle, a.username, av.token AS avatar_token FROM messaging_blocks b
                 JOIN accounts a ON a.user_id = b.blocked_id
+                LEFT JOIN account_avatars av ON av.user_id = a.user_id
                 WHERE b.user_id = %s ORDER BY b.created_at DESC
                 """,
                 (user_id,),
@@ -378,6 +409,7 @@ class MessagingStore:
             stats.update(conn.execute(
                 """
                 SELECT COUNT(*)                                        AS messages_total,
+                       COUNT(*) FILTER (WHERE envelope IS NOT NULL)    AS messages_encrypted,
                        COUNT(*) FILTER (WHERE created_at >= %s)        AS messages_24h,
                        COUNT(*) FILTER (WHERE created_at >= %s)        AS messages_7d,
                        COUNT(DISTINCT sender_id) FILTER (WHERE created_at >= %s) AS senders_7d

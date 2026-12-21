@@ -13,12 +13,14 @@ def _directory(calls):
     return directory
 
 
-def test_the_directory_shows_only_handle_and_name(client, monkeypatch):
+def test_the_directory_shows_only_handle_name_and_picture(client, monkeypatch):
     monkeypatch.setattr(store, "directory", _directory([]))
     body = client.get("/messages/members").json()
     assert body["total"] == 3
-    assert body["members"][0] == {"handle": "ray", "username": "Raymond", "you": True}
-    assert all(set(m) == {"handle", "username", "you"} for m in body["members"])
+    assert body["members"][0] == {
+        "handle": "ray", "username": "Raymond", "avatar_url": None, "you": True,
+    }
+    assert all(set(m) == {"handle", "username", "avatar_url", "you"} for m in body["members"])
 
 
 def test_searching_ignores_the_at_sign_and_case(client, monkeypatch):

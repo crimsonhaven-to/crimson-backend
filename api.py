@@ -13,6 +13,8 @@ import startup
 from account_engine import (
     admin_routes as account_admin,
     auth_routes,
+    avatar_routes,
+    key_routes,
     library_routes,
     profile_routes,
     security_routes,
@@ -56,6 +58,7 @@ from metadata_engine import (
     discovery_routes,
     routes as metadata_routes,
 )
+from notices_engine import admin_routes as notices_admin, routes as notices_routes
 from notify_engine import routes as airing_routes
 from playback_engine import (
     admin_routes as playback_admin,
@@ -98,9 +101,12 @@ app.add_exception_handler(Exception, errors.unhandled_exception_handler)
 for module in (
     auth_routes,
     profile_routes,
+    avatar_routes,
+    key_routes,
     library_routes,
     security_routes,
     wrapped_routes,
+    notices_routes,
     supporters_routes,
     changelog_routes,
     recommend_routes,
@@ -141,6 +147,7 @@ for module in (
     chat_admin,
     music_admin,
     messaging_admin,
+    notices_admin,
     telemetry_admin,
     playback_admin,
     system_admin,

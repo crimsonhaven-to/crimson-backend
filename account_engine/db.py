@@ -440,6 +440,15 @@ class AccountStore:
                 (password_hash, user_id),
             )
 
+    def link_email(self, user_id: int, email: str, password_hash: str) -> None:
+        """Raises psycopg.errors.UniqueViolation if another account has the email."""
+        with get_connection() as conn:
+            conn.execute(
+                "UPDATE accounts SET email = %s, password_hash = %s, email_verified = FALSE"
+                " WHERE user_id = %s",
+                (email, password_hash, user_id),
+            )
+
     def set_email_verified(self, user_id: int, verified: bool = True) -> None:
         with get_connection() as conn:
             conn.execute(

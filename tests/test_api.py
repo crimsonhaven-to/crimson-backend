@@ -71,6 +71,8 @@ PUBLIC_ROUTES = {
     ("GET", "/app/download/{name}"),
     # The Android app's background message check, gated by its own notify token.
     ("GET", "/notify/messages"),
+    # Profile pictures for <img>, named by a random token that changes on every upload.
+    ("GET", "/avatars/{token}"),
 
     ("GET", "/changelog"),
     ("GET", "/metrics"),

@@ -1,4 +1,5 @@
-"""The caller's own sessions, security events, data export and deletion.
+"""The caller's own sessions, security events, sign-in methods, data export and
+deletion.
 
 A session is addressed by a one-way derived id, never by ``token_hash``
 (account_engine.db explains why). Events are filtered on ``user_id`` alone and
@@ -20,7 +21,7 @@ from notify_engine.db import store as airing_store
 from . import audit, auth
 from .db import store
 from .deps import bearer_token, require_user
-from .schemas import DeleteAccountRequest
+from .schemas import LinkEmailRequest, OwnerProof
 
 router = APIRouter(tags=["account-security"])
 
@@ -124,18 +125,28 @@ async def export_account(request: Request, user: dict = Depends(require_user)):
     )
 
 
+@router.post("/account/email")
+@limiter.limit("5/hour")
+async def link_email(
+    request: Request, body: LinkEmailRequest, user: dict = Depends(require_user)
+):
+    """Add an email and password to a mnemonic account. 409 if the address
+    belongs to another account or this one already has a verified email."""
+    return await run_in_threadpool(auth.link_email, user, body, request)
+
+
 @router.delete("/account")
 # Room for a mistyped password: the confirmation is the real gate, and locking
 # the owner out of a deliberate action for an hour is the worse failure.
 @limiter.limit("5/hour")
 async def delete_account(
     request: Request,
-    body: DeleteAccountRequest,
+    body: OwnerProof,
     user: dict = Depends(require_user),
 ):
     """Delete this account and everything cascading from it, irreversibly. The
     audit row is written first and outlives it (see audit.init_db)."""
-    await run_in_threadpool(auth.confirm_owner, user, body, request)
+    await run_in_threadpool(auth.prove_owner, user, body, request, "delete_account")
     await run_in_threadpool(
         audit.log_event, "account_deleted", outcome="success", request=request,
         user_id=user["user_id"],

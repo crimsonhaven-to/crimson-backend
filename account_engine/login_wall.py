@@ -52,6 +52,8 @@ PUBLIC_PREFIXES = (
     "/music_art",
     "/music_playlist_art",
     "/app/download",
+    # Profile pictures, loaded by <img>; the random token in the path is the gate.
+    "/avatars/",
     # The Android app's background check carries a notify token, not a session;
     # the route checks it.
     "/notify/",

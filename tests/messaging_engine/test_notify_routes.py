@@ -5,7 +5,8 @@ import pytest
 from messaging_engine.db import store
 
 ROW = {
-    "id": 7, "room_id": 3, "body": "hey", "attachment": None, "kind": "direct", "name": None,
+    "id": 7, "room_id": 3, "body": "hey", "attachment": None, "envelope": None,
+    "sender_public_key": None, "kind": "direct", "name": None,
     "sender_handle": "ami", "sender_username": None,
 }
 
@@ -30,7 +31,10 @@ def test_without_after_it_only_says_where_to_start(client, feed):
 
 def test_new_messages_after_an_id(client, feed):
     body = client.get("/messages/new?after=4").json()
-    assert body["messages"] == [{"id": 7, "room_id": 3, "title": "@ami", "text": "hey"}]
+    assert body["messages"] == [{
+        "id": 7, "room_id": 3, "kind": "direct", "title": "@ami", "text": "hey", "sender": "@ami",
+        "envelope": None, "sender_public_key": None,
+    }]
     assert feed == [(1, 4, 20)]
 
 

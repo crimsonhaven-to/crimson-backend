@@ -103,6 +103,7 @@ COPY manga_engine ./manga_engine
 COPY messaging_engine ./messaging_engine
 COPY metadata_engine ./metadata_engine
 COPY music_engine ./music_engine
+COPY notices_engine ./notices_engine
 COPY notify_engine ./notify_engine
 COPY playback_engine ./playback_engine
 COPY recommend_engine ./recommend_engine

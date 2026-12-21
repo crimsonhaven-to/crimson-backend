@@ -12,13 +12,15 @@ each flow in one thread-pool hop.
 import re
 from typing import Optional
 
+import psycopg
 from fastapi import HTTPException, Request
 
 from core.config import get_settings
 
 from . import audit, ed25519, mailer, passwords
 from .db import RESET_TOKEN_TTL, VERIFY_TOKEN_TTL, store
-from .schemas import DeleteAccountRequest, EmailRegisterRequest
+from .keys_db import store as key_store
+from .schemas import EmailRegisterRequest, LinkEmailRequest, OwnerProof
 
 _HEX64 = re.compile(r"^[0-9a-fA-F]{64}$")
 _HEX128 = re.compile(r"^[0-9a-fA-F]{128}$")
@@ -398,36 +400,86 @@ def reset_password(token: str, password: str, request: Request) -> None:
     store.set_password(user_id, passwords.hash_password(password))
     store.set_email_verified(user_id, True)
     store.revoke_user_sessions(user_id)
+    # The wrap was made under the old password and opens with it alone. Dropping
+    # it means the next sign-in asks for the recovery code instead.
+    key_store.delete_wrap(user_id, "password")
     audit.log_event("password_reset_success", outcome="success", request=request, user_id=user_id)
 
 
-# --- ownership --------------------------------------------------------------------
-def confirm_owner(user: dict, body: DeleteAccountRequest, request: Request) -> None:
-    """Re-prove ownership before an irreversible action. A bearer token alone is
-    not enough: it is the one credential an attacker can hold without being the
-    owner."""
-    stored_hash = user.get("password_hash")
-    if stored_hash:
-        if not body.password or not passwords.verify_password(body.password, stored_hash):
-            audit.log_event(
-                "account_delete_failed",
-                outcome="failure",
-                request=request,
-                user_id=user["user_id"],
-                detail={"reason": "bad_password"},
-            )
-            raise HTTPException(status_code=401, detail="Password is incorrect")
-        return
-
+# --- linking an email to a mnemonic account --------------------------------------
+def link_email(user: dict, body: LinkEmailRequest, request: Request) -> dict:
+    """Give a mnemonic account an email and password as a second way in, so a
+    lost mnemonic no longer means a lost account. The mnemonic signs for it, and
+    the address must be verified before it can sign in, like any email account.
+    An unverified address can be replaced, so a typo is not permanent."""
     public_key = user.get("public_key")
     if not public_key:
+        raise HTTPException(status_code=400, detail="This account already signs in with an email")
+    if user.get("email") and user.get("email_verified"):
+        raise HTTPException(status_code=409, detail="This account already has a verified email")
+    email = _validate_email(body.email)
+    validate_password(body.password)
+    verify_signed_challenge(public_key, body.challenge, body.signature, request, "link_email")
+    taken = store.get_account_by_email(email)
+    if taken and taken["user_id"] != user["user_id"]:
+        raise HTTPException(status_code=409, detail="An account with this email already exists")
+    try:
+        store.link_email(user["user_id"], email, passwords.hash_password(body.password))
+    except psycopg.errors.UniqueViolation:
+        raise HTTPException(status_code=409, detail="An account with this email already exists")
+    # A wrap under a password that was just replaced would open with the old one.
+    key_store.delete_wrap(user["user_id"], "password")
+    audit.log_event(
+        "email_linked", outcome="success", request=request, user_id=user["user_id"],
+        identity=email,
+    )
+    if get_settings().demo_mode:
+        store.set_email_verified(user["user_id"], True)
+        return {"success": True, "email": email, "requires_verification": False}
+    mailer.send_verification_email(
+        email, store.create_email_token(user["user_id"], "verify", VERIFY_TOKEN_TTL)
+    )
+    return {"success": True, "email": email, "requires_verification": True}
+
+
+# --- ownership --------------------------------------------------------------------
+def _log_bad_password(user: dict, request: Request, flow: str) -> None:
+    """A failed confirmation before deleting keeps its own name in the ledger,
+    which the dashboard and the owner's activity list already know."""
+    detail = {"reason": "bad_password", "flow": flow}
+    if flow == "delete_account":
+        audit.log_event(
+            "account_delete_failed", outcome="failure", request=request,
+            user_id=user["user_id"], detail=detail,
+        )
+    else:
+        audit.log_event(
+            "owner_proof_failed", outcome="failure", request=request,
+            user_id=user["user_id"], detail=detail,
+        )
+
+
+def prove_owner(user: dict, proof: OwnerProof, request: Request, flow: str) -> None:
+    """Re-prove ownership before an irreversible or credential-changing action.
+    A bearer token alone is not enough: it is the one credential an attacker can
+    hold without being the owner. An account with both a password and a
+    mnemonic may use either."""
+    stored_hash = user.get("password_hash")
+    public_key = user.get("public_key")
+    if proof.password and stored_hash:
+        if passwords.verify_password(proof.password, stored_hash):
+            return
+        _log_bad_password(user, request, flow)
+        raise HTTPException(status_code=401, detail="Password is incorrect")
+    if proof.challenge and proof.signature and public_key:
+        verify_signed_challenge(public_key, proof.challenge, proof.signature, request, flow)
+        return
+    if not stored_hash and not public_key:
         raise HTTPException(
             status_code=400,
             detail="This account has no password or key to confirm with; contact an admin",
         )
-    if not body.challenge or not body.signature:
-        raise HTTPException(
-            status_code=400,
-            detail="Sign a challenge from /auth/challenge to confirm deletion",
-        )
-    verify_signed_challenge(public_key, body.challenge, body.signature, request, "delete_account")
+    raise HTTPException(
+        status_code=400,
+        detail="Confirm with your password, or by signing a challenge with your mnemonic",
+    )

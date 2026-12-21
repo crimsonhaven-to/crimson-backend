@@ -56,7 +56,9 @@ imports data, and nothing imports upward.
 | --- | --- |
 | `api.py`, `startup.py` | App assembly; what the lifespan starts, and which replica runs which job |
 | `core/` | Settings, the database pool, the shared HTTP client, response cache, signing, metrics, middleware, migrations, the `/watch` contract |
-| `account_engine/` | Sign-in (Ed25519 mnemonic and email), profile, favorites, watch progress, the login wall, security ledger, Wrapped, and the account admin |
+| `account_engine/` | Sign-in (Ed25519 mnemonic and email), profile and profile pictures, message encryption keys, favorites, watch progress, the login wall, security ledger, Wrapped, and the account admin |
+| `messaging_engine/` | Chats between members: rooms, end-to-end encrypted messages (`docs/e2ee.md`), blocks, notifications |
+| `notices_engine/` | Admin notices on the home page, each live for a chosen time |
 | `metadata_engine/` | The Fribb mapping sync, TMDB and AniList clients, title pages, search, browse catalogues, metadata maintenance |
 | `playback_engine/` | The scrape and resolve pipeline, `/watch`, the client grants, the movie-web bridge, stream relays, source health |
 | `scrapers/`, `resolvers/` | The operator-owned sources and their contract; a build-time overlay can add private ones |
@@ -98,6 +100,16 @@ single-use code from the Discord bot or the admin dashboard):
   12-word mnemonic; the server only verifies signatures over one-time challenges.
 - **Email and password.** PBKDF2-HMAC-SHA256, and the address must be verified
   before the first sign-in.
+
+A mnemonic account can link an email and password later (`POST /account/email`,
+signed with the mnemonic). Once the address is verified, either method signs in.
+Confirming a dangerous action (deleting the account, reading or replacing message
+keys) takes either credential, never just the session.
+
+Profile pictures (`PUT /account/avatar`) are decoded only after the header passes
+the limits (2 MB, 2048 px a side, JPEG, PNG or WebP). They are then re-encoded to a
+256 px WebP without metadata and served from `/avatars/{token}`. The token is random
+and changes on every upload, so the route is public and cached forever.
 
 Both return a session token for `Authorization: Bearer`. With `REQUIRE_LOGIN` on
 (the default) every other endpoint needs one, except the auth routes, health and

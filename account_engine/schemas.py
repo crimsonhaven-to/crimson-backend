@@ -1,6 +1,6 @@
 """Request and response bodies for the account routes."""
 
-from typing import Optional
+from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -83,13 +83,52 @@ class HandleIn(BaseModel):
     handle: str = Field(..., max_length=40)
 
 
-class DeleteAccountRequest(BaseModel):
+class OwnerProof(BaseModel):
     """Proof that the caller is the account holder and not a stolen token: the
-    password for an email account, a signed challenge for a mnemonic one."""
+    password, or a challenge signed with the mnemonic. Either one the account
+    has will do."""
 
     password: Optional[str] = Field(None, max_length=passwords.MAX_PASSWORD_LENGTH)
     challenge: Optional[str] = None
     signature: Optional[str] = None
+
+
+class LinkEmailRequest(BaseModel):
+    """A mnemonic account adding an email and password as a second way in. The
+    signed challenge proves the mnemonic, since the session alone must never be
+    enough to add a login."""
+
+    email: str = Field(..., max_length=254)
+    password: str = Field(..., max_length=passwords.MAX_PASSWORD_LENGTH)
+    challenge: str
+    signature: str
+
+
+# --- message encryption keys ----------------------------------------------------
+# Sizes are exact, so a malformed key or wrap is refused here rather than found
+# by a member's browser later. docs/e2ee.md has the scheme.
+B64URL = r"^[A-Za-z0-9_-]+$"
+WrapMethod = Literal["mnemonic", "password", "recovery"]
+
+
+class KeyWrap(BaseModel):
+    method: WrapMethod
+    salt: str = Field(..., pattern=B64URL, min_length=22, max_length=22)
+    nonce: str = Field(..., pattern=B64URL, min_length=16, max_length=16)
+    # A 48-byte PKCS#8 X25519 private key plus the 16-byte GCM tag.
+    ciphertext: str = Field(..., pattern=B64URL, min_length=86, max_length=86)
+
+
+class KeySetup(BaseModel):
+    public_key: str = Field(..., pattern=B64URL, min_length=43, max_length=43)
+    wraps: List[KeyWrap] = Field(..., min_length=1, max_length=3)
+    proof: OwnerProof
+
+
+class WrapsUpdate(BaseModel):
+    key_id: str = Field(..., max_length=64)
+    wraps: List[KeyWrap] = Field(..., min_length=1, max_length=3)
+    proof: OwnerProof
 
 
 # --- library ------------------------------------------------------------------

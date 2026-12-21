@@ -13,7 +13,8 @@ def test_a_direct_chat_opens_by_handle(client, monkeypatch):
     assert res.status_code == 200
     assert opened == [(1, 2)]
     assert res.json()["members"] == [
-        {"handle": "ray", "username": "Raymond"}, {"handle": "ami", "username": None},
+        {"handle": "ray", "username": "Raymond", "avatar_url": None},
+        {"handle": "ami", "username": None, "avatar_url": "/avatars/ami-picture-token"},
     ]
 
 

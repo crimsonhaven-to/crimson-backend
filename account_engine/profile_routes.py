@@ -1,5 +1,5 @@
 """The signed-in account itself: who it is, its client preferences and its
-display name."""
+display name. The profile picture has its own module, avatar_routes."""
 
 import json
 import re
@@ -9,6 +9,7 @@ from starlette.concurrency import run_in_threadpool
 
 from core.rate_limit import limiter
 
+from .avatar_db import avatar_url, store as avatar_store
 from .db import store
 from .deps import require_user
 from .schemas import HANDLE_PATTERN, MAX_USERNAME_LENGTH, HandleIn, UsernameIn
@@ -33,6 +34,9 @@ def account_me(user: dict = Depends(require_user)):
         "username": user.get("username"),
         "handle": user.get("handle"),
         "label": user.get("label"),
+        "avatar_url": avatar_url(avatar_store.token(user["user_id"])),
+        "has_mnemonic": bool(user.get("public_key")),
+        "has_password": bool(user.get("password_hash")),
         "created_at": user.get("created_at"),
         "last_login_at": user.get("last_login_at"),
         "favorites_count": counts["favorites"],

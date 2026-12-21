@@ -672,6 +672,357 @@
         }
       }
     },
+    "/account/avatar": {
+      "put": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Set Avatar",
+        "description": "The body is the picture itself.",
+        "operationId": "set_avatar_account_avatar_put",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Delete Avatar",
+        "operationId": "delete_avatar_account_avatar_delete",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/avatars/{token}": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Get Avatar",
+        "description": "Outside the login wall, because <img> cannot send the session; the random\ntoken is the gate (see migrations/019_account_avatars.sql).",
+        "operationId": "get_avatar_avatars__token__get",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/account/keys": {
+      "get": {
+        "tags": [
+          "account-security"
+        ],
+        "summary": "Key Status",
+        "operationId": "key_status_account_keys_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "account-security"
+        ],
+        "summary": "Create Key",
+        "operationId": "create_key_account_keys_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeySetup"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/account/keys/unlock": {
+      "post": {
+        "tags": [
+          "account-security"
+        ],
+        "summary": "Unlock",
+        "description": "The encrypted copies of the private key, for the browser to open.",
+        "operationId": "unlock_account_keys_unlock_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnerProof"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/account/keys/wraps": {
+      "put": {
+        "tags": [
+          "account-security"
+        ],
+        "summary": "Update Wraps",
+        "operationId": "update_wraps_account_keys_wraps_put",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WrapsUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/account/favorites": {
       "get": {
         "tags": [
@@ -1741,6 +2092,64 @@
         }
       }
     },
+    "/account/email": {
+      "post": {
+        "tags": [
+          "account-security"
+        ],
+        "summary": "Link Email",
+        "description": "Add an email and password to a mnemonic account. 409 if the address\nbelongs to another account or this one already has a verified email.",
+        "operationId": "link_email_account_email_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkEmailRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/account": {
       "delete": {
         "tags": [
@@ -1772,7 +2181,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DeleteAccountRequest"
+                "$ref": "#/components/schemas/OwnerProof"
               }
             }
           }
@@ -1833,6 +2242,53 @@
             },
             "description": "The viewer's UTC offset in minutes, as JS getTimezoneOffset() negated"
           },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/notices": {
+      "get": {
+        "tags": [
+          "notices"
+        ],
+        "summary": "Live Notices",
+        "operationId": "live_notices_notices_get",
+        "parameters": [
           {
             "name": "authorization",
             "in": "header",
@@ -7857,6 +8313,121 @@
         }
       }
     },
+    "/messages/rooms/{room_id}/keys": {
+      "get": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "Room Keys",
+        "description": "Who to encrypt the next message for. ``key_id`` is null for a member who\nhas no key yet, and nothing can be sent to the room until they do.",
+        "operationId": "room_keys_messages_rooms__room_id__keys_get",
+        "parameters": [
+          {
+            "name": "room_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Room Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/messages/cards": {
+      "post": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "Make Card",
+        "description": "The snapshot of a song or show to put inside an encrypted message. The\nserver builds it, as it did when it stored cards itself, so a song is still\nchecked against its share token; the sender then encrypts it.",
+        "operationId": "make_card_messages_cards_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/messages/rooms/{room_id}/read": {
       "post": {
         "tags": [
@@ -11173,6 +11744,165 @@
         }
       }
     },
+    "/admin/notices": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "List Notices",
+        "description": "Expired ones too, newest first, so the tab doubles as a history.",
+        "operationId": "list_notices_admin_notices_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Post Notice",
+        "operationId": "post_notice_admin_notices_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoticeIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/notices/{notice_id}": {
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Delete Notice",
+        "operationId": "delete_notice_admin_notices__notice_id__delete",
+        "parameters": [
+          {
+            "name": "notice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Notice Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/source-stats": {
       "get": {
         "tags": [
@@ -11700,6 +12430,33 @@
         "type": "object",
         "title": "CacheTargetUpdate"
       },
+      "CardIn": {
+        "properties": {
+          "attachment": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SongAttachment"
+              },
+              {
+                "$ref": "#/components/schemas/TitleAttachment"
+              }
+            ],
+            "title": "Attachment",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "song": "#/components/schemas/SongAttachment",
+                "title": "#/components/schemas/TitleAttachment"
+              }
+            }
+          }
+        },
+        "type": "object",
+        "required": [
+          "attachment"
+        ],
+        "title": "CardIn"
+      },
       "ChallengeRequest": {
         "properties": {
           "public_key": {
@@ -11862,47 +12619,6 @@
         ],
         "title": "CsvImport"
       },
-      "DeleteAccountRequest": {
-        "properties": {
-          "password": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 128
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Password"
-          },
-          "challenge": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Challenge"
-          },
-          "signature": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Signature"
-          }
-        },
-        "type": "object",
-        "title": "DeleteAccountRequest",
-        "description": "Proof that the caller is the account holder and not a stolen token: the\npassword for an email account, a signed challenge for a mnemonic one."
-      },
       "DirectIn": {
         "properties": {
           "handle": {
@@ -12047,6 +12763,57 @@
           "token"
         ],
         "title": "EmailTokenRequest"
+      },
+      "Envelope": {
+        "properties": {
+          "v": {
+            "type": "integer",
+            "const": 1,
+            "title": "V"
+          },
+          "sender_key": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Sender Key"
+          },
+          "nonce": {
+            "type": "string",
+            "maxLength": 16,
+            "minLength": 16,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Nonce"
+          },
+          "ciphertext": {
+            "type": "string",
+            "maxLength": 21868,
+            "minLength": 22,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Ciphertext"
+          },
+          "keys": {
+            "patternProperties": {
+              "^[0-9a-f]{32}$": {
+                "type": "string",
+                "maxLength": 80,
+                "minLength": 80,
+                "pattern": "^[A-Za-z0-9_-]+$"
+              }
+            },
+            "type": "object",
+            "maxProperties": 32,
+            "minProperties": 1,
+            "title": "Keys"
+          }
+        },
+        "type": "object",
+        "required": [
+          "v",
+          "sender_key",
+          "nonce",
+          "ciphertext",
+          "keys"
+        ],
+        "title": "Envelope"
       },
       "FavoriteIn": {
         "properties": {
@@ -12205,6 +12972,109 @@
         },
         "type": "object",
         "title": "InviteCreate"
+      },
+      "KeySetup": {
+        "properties": {
+          "public_key": {
+            "type": "string",
+            "maxLength": 43,
+            "minLength": 43,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Public Key"
+          },
+          "wraps": {
+            "items": {
+              "$ref": "#/components/schemas/KeyWrap"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "Wraps"
+          },
+          "proof": {
+            "$ref": "#/components/schemas/OwnerProof"
+          }
+        },
+        "type": "object",
+        "required": [
+          "public_key",
+          "wraps",
+          "proof"
+        ],
+        "title": "KeySetup"
+      },
+      "KeyWrap": {
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "mnemonic",
+              "password",
+              "recovery"
+            ],
+            "title": "Method"
+          },
+          "salt": {
+            "type": "string",
+            "maxLength": 22,
+            "minLength": 22,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Salt"
+          },
+          "nonce": {
+            "type": "string",
+            "maxLength": 16,
+            "minLength": 16,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Nonce"
+          },
+          "ciphertext": {
+            "type": "string",
+            "maxLength": 86,
+            "minLength": 86,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Ciphertext"
+          }
+        },
+        "type": "object",
+        "required": [
+          "method",
+          "salt",
+          "nonce",
+          "ciphertext"
+        ],
+        "title": "KeyWrap"
+      },
+      "LinkEmailRequest": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "title": "Email"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 128,
+            "title": "Password"
+          },
+          "challenge": {
+            "type": "string",
+            "title": "Challenge"
+          },
+          "signature": {
+            "type": "string",
+            "title": "Signature"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "password",
+          "challenge",
+          "signature"
+        ],
+        "title": "LinkEmailRequest",
+        "description": "A mnemonic account adding an email and password as a second way in. The\nsigned challenge proves the mnemonic, since the session alone must never be\nenough to add a login."
       },
       "ListenBatch": {
         "properties": {
@@ -12390,40 +13260,104 @@
       },
       "MessageIn": {
         "properties": {
-          "body": {
-            "type": "string",
-            "maxLength": 2000,
-            "title": "Body",
-            "default": ""
-          },
-          "attachment": {
+          "envelope": {
             "anyOf": [
               {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/SongAttachment"
-                  },
-                  {
-                    "$ref": "#/components/schemas/TitleAttachment"
-                  }
-                ],
-                "discriminator": {
-                  "propertyName": "kind",
-                  "mapping": {
-                    "song": "#/components/schemas/SongAttachment",
-                    "title": "#/components/schemas/TitleAttachment"
-                  }
-                }
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "MessageIn"
+      },
+      "NoticeIn": {
+        "properties": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Attachment"
+            "title": "Title"
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Body"
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "info",
+              "warning",
+              "critical"
+            ],
+            "title": "Level",
+            "default": "info"
+          },
+          "duration_minutes": {
+            "type": "integer",
+            "maximum": 525600.0,
+            "minimum": 5.0,
+            "title": "Duration Minutes"
           }
         },
         "type": "object",
-        "title": "MessageIn"
+        "required": [
+          "body",
+          "duration_minutes"
+        ],
+        "title": "NoticeIn"
+      },
+      "OwnerProof": {
+        "properties": {
+          "password": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "challenge": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Challenge"
+          },
+          "signature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signature"
+          }
+        },
+        "type": "object",
+        "title": "OwnerProof",
+        "description": "Proof that the caller is the account holder and not a stolen token: the\npassword, or a challenge signed with the mnemonic. Either one the account\nhas will do."
       },
       "PlaylistClone": {
         "properties": {
@@ -13011,6 +13945,34 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WrapsUpdate": {
+        "properties": {
+          "key_id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Key Id"
+          },
+          "wraps": {
+            "items": {
+              "$ref": "#/components/schemas/KeyWrap"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "Wraps"
+          },
+          "proof": {
+            "$ref": "#/components/schemas/OwnerProof"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key_id",
+          "wraps",
+          "proof"
+        ],
+        "title": "WrapsUpdate"
       },
       "YoutubePlaylistImport": {
         "properties": {

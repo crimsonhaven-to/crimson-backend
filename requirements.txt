@@ -20,3 +20,5 @@ prometheus-client==0.26.0
 websockets==17.3
 # Optional at runtime: without it the chatbot reports the Claude provider as unavailable.
 anthropic==2.3.0
+# Profile pictures: decoded under a size cap and re-encoded, so no upload is served as sent.
+pillow==13.0.0

@@ -1,18 +1,20 @@
-"""Reading and sending messages, and the unread count the navigation polls."""
+"""Reading and sending encrypted messages, the keys to send them with, and the
+unread count the navigation polls."""
 
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
+from account_engine.avatar_db import store as avatar_store
 from account_engine.deps import require_user
 from core.rate_limit import limiter
 
-from . import attachments
+from . import attachments, envelopes
 from .db import store
 from .deps import require_member
 from .payloads import message_payload
 from .room_routes import room_or_404
-from .schemas import MessageIn, ReadIn
+from .schemas import CardIn, MessageIn, ReadIn
 
 router = APIRouter(prefix="/messages", tags=["messages"])
 
@@ -53,6 +55,31 @@ def _refuse_blocked_direct(user: dict, room: dict) -> None:
         )
 
 
+@router.get("/rooms/{room_id}/keys")
+def room_keys(room_id: int, user: dict = Depends(require_member)):
+    """Who to encrypt the next message for. ``key_id`` is null for a member who
+    has no key yet, and nothing can be sent to the room until they do."""
+    room_or_404(user["user_id"], room_id)
+    return {
+        "members": [
+            {"handle": m["handle"], "key_id": m["key_id"], "public_key": m["public_key"]}
+            for m in store.member_keys(room_id)
+        ]
+    }
+
+
+@router.post("/cards")
+@limiter.limit("30/minute")
+def make_card(request: Request, body: CardIn, user: dict = Depends(require_member)):
+    """The snapshot of a song or show to put inside an encrypted message. The
+    server builds it, as it did when it stored cards itself, so a song is still
+    checked against its share token; the sender then encrypts it."""
+    try:
+        return {"card": attachments.snapshot(body.attachment)}
+    except attachments.UnknownSong:
+        raise HTTPException(status_code=400, detail="That song is no longer in the library")
+
+
 @router.post("/rooms/{room_id}/messages")
 @limiter.limit("30/minute")
 def send_message(
@@ -60,23 +87,25 @@ def send_message(
 ):
     room = room_or_404(user["user_id"], room_id)
     _refuse_blocked_direct(user, room)
-    text = body.body.strip()
-    attachment = None
-    if body.attachment is not None:
-        try:
-            attachment = attachments.snapshot(body.attachment)
-        except attachments.UnknownSong:
-            raise HTTPException(status_code=400, detail="That song is no longer in the library")
-    if not text and attachment is None:
-        raise HTTPException(status_code=400, detail="A message needs some text or a card")
-    row = store.send(room_id, user["user_id"], text, attachment)
+    if body.envelope is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Messages are end-to-end encrypted now. Reload the app to update it.",
+        )
+    envelope, public_key = envelopes.check(
+        user["user_id"], store.member_keys(room_id), body.envelope
+    )
+    row = store.send(room_id, user["user_id"], envelope)
     return message_payload({
         **row,
-        "body": text,
-        "attachment": attachment,
+        "body": "",
+        "attachment": None,
+        "envelope": envelope,
+        "sender_public_key": public_key,
         "mine": True,
         "sender_handle": user["handle"],
         "sender_username": user.get("username"),
+        "sender_avatar_token": avatar_store.token(user["user_id"]),
     })
 
 
