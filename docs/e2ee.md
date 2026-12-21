@@ -32,7 +32,7 @@ Each account has one X25519 keypair, made in the browser.
 | --- | --- |
 | `key_id` | hex of `SHA-256(raw public key)[:16]` (32 chars) |
 | Security code | `key_id` in groups of 4 |
-| On the device | Non-extractable `CryptoKey` in IndexedDB `crimson-e2ee`, cleared on sign-out |
+| On the device | Non-extractable `CryptoKey` in IndexedDB `crimson-e2ee`, cleared on sign-out. Where WebKit cannot store it (an iOS web view without its keychain), kept in memory until the app closes |
 | On the server | Public key, and the private key only as wraps |
 
 A **wrap** is the PKCS#8 private key under AES-256-GCM with a key derived from one
