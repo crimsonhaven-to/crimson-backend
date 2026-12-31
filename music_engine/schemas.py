@@ -56,6 +56,12 @@ class SongAdd(BaseModel):
     thumbnail_url: str = Field("", pattern=r"^(https://.*)?$", max_length=1000)
 
 
+class LibrarySongsAdd(BaseModel):
+    """Songs the member already has in one of their playlists."""
+
+    track_ids: list[int] = Field(..., min_length=1, max_length=50_000)
+
+
 class ListenReport(BaseModel):
     track_id: int = Field(..., ge=1)
     # When the song started, on the device's clock.

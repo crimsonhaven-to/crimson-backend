@@ -6,6 +6,7 @@ from music_engine import library
 from music_engine.library import (
     YOUTUBE,
     LibraryError,
+    add_library_songs,
     add_song,
     add_youtube_contents,
     generated_playlist_id,
@@ -190,6 +191,29 @@ async def test_import_youtube_falls_back_to_url_list_param_or_rejects_missing_id
 
     with pytest.raises(LibraryError, match="no playlist id"):
         await import_youtube(1, "https://www.youtube.com/watch?v=abc", None)
+
+
+async def test_library_songs_are_appended_to_a_local_playlist_only(monkeypatch):
+    appended, written = [], []
+
+    def append_tracks(user_id, playlist_id, track_ids):
+        appended.append((user_id, playlist_id, track_ids))
+        return [t for t in track_ids if t != 11]
+
+    monkeypatch.setattr(library.store, "append_tracks", append_tracks)
+    monkeypatch.setattr(library, "write_playlist_file", lambda playlist: written.append(playlist["id"]))
+
+    with pytest.raises(LibraryError):
+        await add_library_songs({"id": 1, "user_id": 7, "source": "spotify"}, [10])
+    assert appended == []
+
+    local = {"id": 5, "user_id": 7, "source": "local"}
+    assert await add_library_songs(local, [10, 11, 12]) == 2
+    assert appended == [(7, 5, [10, 11, 12])]
+    assert written == [5]
+
+    assert await add_library_songs(local, [11]) == 0
+    assert written == [5]
 
 
 async def test_add_youtube_contents_requires_local_and_appends(monkeypatch):

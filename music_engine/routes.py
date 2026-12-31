@@ -16,6 +16,7 @@ from .payloads import playlist_payload, track_payload
 from .provider import ProviderError, get_provider
 from .schemas import (
     CsvImport,
+    LibrarySongsAdd,
     LocalPlaylist,
     MatchChoice,
     PlaylistClone,
@@ -311,6 +312,23 @@ async def add_song(
     except _USER_ERRORS as e:
         raise _error(e)
     return {"success": True, **result}
+
+
+@router.post("/playlists/{playlist_id}/library-tracks")
+@limiter.limit("60/minute")
+async def add_library_songs(
+    request: Request,
+    playlist_id: int,
+    body: LibrarySongsAdd,
+    user: dict = Depends(require_music_user),
+):
+    """Songs from the member's other playlists, imported ones included."""
+    playlist = await _owned_playlist(user, playlist_id)
+    try:
+        added = await library.add_library_songs(playlist, body.track_ids)
+    except _USER_ERRORS as e:
+        raise _error(e)
+    return {"success": True, "added": added}
 
 
 @router.post("/playlists/{playlist_id}/youtube")

@@ -253,6 +253,18 @@ async def add_song(playlist: dict, url: str, song: ImportedTrack) -> dict:
     return result
 
 
+async def add_library_songs(playlist: dict, track_ids: list[int]) -> int:
+    """How many were new to the playlist. The songs are shared with the playlist
+    they came from, so nothing is downloaded twice."""
+    _require_local(playlist)
+    added = await asyncio.to_thread(
+        store.append_tracks, playlist["user_id"], playlist["id"], track_ids
+    )
+    if added:
+        await asyncio.to_thread(write_playlist_file, playlist)
+    return len(added)
+
+
 async def add_youtube_contents(
     playlist: dict, url: str, limit: Optional[int] = None
 ) -> dict:

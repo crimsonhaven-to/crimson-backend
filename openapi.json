@@ -6741,6 +6741,73 @@
         }
       }
     },
+    "/music/playlists/{playlist_id}/library-tracks": {
+      "post": {
+        "tags": [
+          "music"
+        ],
+        "summary": "Add Library Songs",
+        "description": "Songs from the member's other playlists, imported ones included.",
+        "operationId": "add_library_songs_music_playlists__playlist_id__library_tracks_post",
+        "parameters": [
+          {
+            "name": "playlist_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Playlist Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibrarySongsAdd"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/music/playlists/{playlist_id}/youtube": {
       "post": {
         "tags": [
@@ -13044,6 +13111,25 @@
           "ciphertext"
         ],
         "title": "KeyWrap"
+      },
+      "LibrarySongsAdd": {
+        "properties": {
+          "track_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 50000,
+            "minItems": 1,
+            "title": "Track Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "track_ids"
+        ],
+        "title": "LibrarySongsAdd",
+        "description": "Songs the member already has in one of their playlists."
       },
       "LinkEmailRequest": {
         "properties": {

@@ -82,6 +82,22 @@ def test_songs_cannot_be_added_to_an_imported_playlist(client, monkeypatch):
     assert client.delete("/music/playlists/2/tracks/4").status_code == 400
 
 
+def test_library_songs_are_added_to_your_own_local_playlist(client, monkeypatch):
+    playlists = {2: {"id": 2, "user_id": 1, "source": "local"},
+                 3: {"id": 3, "user_id": 1, "source": "spotify"}}
+    monkeypatch.setattr(routes.store, "get_playlist",
+                        lambda user_id, playlist_id: playlists.get(playlist_id))
+    monkeypatch.setattr(routes.store, "append_tracks", lambda user_id, playlist_id, ids: ids[1:])
+    monkeypatch.setattr(routes.library, "write_playlist_file", lambda playlist: None)
+
+    response = client.post("/music/playlists/2/library-tracks", json={"track_ids": [10, 11, 12]})
+    assert response.status_code == 200
+    assert response.json() == {"success": True, "added": 2}
+    assert client.post("/music/playlists/3/library-tracks", json={"track_ids": [10]}).status_code == 400
+    assert client.post("/music/playlists/9/library-tracks", json={"track_ids": [10]}).status_code == 404
+    assert client.post("/music/playlists/2/library-tracks", json={"track_ids": []}).status_code == 422
+
+
 def test_only_your_own_playlist_can_be_cloned(client, monkeypatch):
     async def not_yours(user_id, playlist_id, name):
         return None
