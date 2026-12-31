@@ -2,7 +2,7 @@
 
 from typing import List, Literal, Optional
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, FiniteFloat, model_validator
 
 from . import passwords
 
@@ -153,8 +153,8 @@ class ProgressIn(BaseModel):
     anilist_id: Optional[int] = None
     season_number: Optional[int] = None
     episode_number: Optional[int] = None
-    position_seconds: Optional[float] = None
-    duration_seconds: Optional[float] = None
+    position_seconds: Optional[FiniteFloat] = None
+    duration_seconds: Optional[FiniteFloat] = None
     # 'in_progress' or 'completed'; inferred from the position when omitted.
     status: Optional[str] = None
     title: Optional[str] = None

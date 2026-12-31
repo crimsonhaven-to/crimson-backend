@@ -1,6 +1,5 @@
+import json
 import logging
-
-import orjson
 
 from core import logging_setup, request_id
 from core.config import get_settings
@@ -26,7 +25,7 @@ def test_plain_format_appends_the_request_id_when_bound():
 
 
 def test_json_format_carries_the_correlation_fields():
-    payload = orjson.loads(logging_setup.JsonFormatter().format(_record(request_id="abc123", tmdb_id=1429)))
+    payload = json.loads(logging_setup.JsonFormatter().format(_record(request_id="abc123", tmdb_id=1429)))
     assert payload["level"] == "INFO"
     assert payload["logger"] == "crimson.test"
     assert payload["message"] == "hello"

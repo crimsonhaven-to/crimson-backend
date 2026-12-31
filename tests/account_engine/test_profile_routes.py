@@ -51,3 +51,11 @@ def test_a_taken_handle_is_409(client, saved):
 def test_keeping_your_own_handle_is_not_a_conflict(client, saved):
     assert client.put("/account/handle", json={"handle": "RAY"}).status_code == 200
     assert saved == []
+
+
+@pytest.mark.parametrize("body", ['{"volume": NaN}', '{"volume": 1e999}', "[1]", "{"])
+def test_preferences_no_response_could_carry_are_refused(client, monkeypatch, body):
+    stored = []
+    monkeypatch.setattr(profile_routes.store, "set_preferences", lambda *args: stored.append(args))
+    assert client.put("/account/preferences", content=body).status_code == 400
+    assert stored == []

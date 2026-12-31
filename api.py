@@ -6,7 +6,6 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import ORJSONResponse
 from slowapi.errors import RateLimitExceeded
 
 import startup
@@ -90,8 +89,6 @@ app = FastAPI(
     description="API for streaming anime with multi-season support",
     version=VERSION,
     lifespan=lifespan,
-    # Several times faster than stdlib json for every plain dict response.
-    default_response_class=ORJSONResponse,
 )
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, rate_limit_handler)

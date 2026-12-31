@@ -1,9 +1,12 @@
 """Watch-progress dedup keys: the `local:` namespace for on-disk media, and the
 tv/anime/movie/manga keys it must not change."""
 
+import pytest
+from pydantic import ValidationError
 
 import account_engine.library as library
 from account_engine.library import progress_item_key as _progress_item_key
+from account_engine.schemas import ProgressIn
 
 
 def test_local_movie_key_is_one_row_per_title():
@@ -79,3 +82,11 @@ def test_any_season_removes_the_show(monkeypatch):
     assert library.show_favorite_key(None, 101474) == "anilist:20832"
     assert library.show_favorite_key(None, 146984, "manga") == "manga:146984"
     assert library.show_favorite_key(5, None, "movie") == "movie:5"
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf")])
+def test_progress_must_be_a_real_number(value):
+    with pytest.raises(ValidationError):
+        ProgressIn(tmdb_id=1, position_seconds=value)
+    with pytest.raises(ValidationError):
+        ProgressIn(tmdb_id=1, duration_seconds=value)

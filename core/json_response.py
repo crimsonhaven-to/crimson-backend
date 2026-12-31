@@ -5,9 +5,9 @@ never buffered.
 """
 
 import gzip
+import json
 from typing import Dict, Optional, Tuple
 
-import orjson
 from fastapi.requests import Request
 from fastapi.responses import Response
 
@@ -20,7 +20,9 @@ Bodies = Tuple[bytes, Optional[bytes]]
 def encode(payload: Dict) -> Bodies:
     """The JSON bytes and, when worth it, their gzip. A caller serving the same
     payload repeatedly caches this and rebuilds each response with ``respond``."""
-    raw = orjson.dumps(payload)
+    raw = json.dumps(
+        payload, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+    ).encode("utf-8")
     return raw, gzip.compress(raw, compresslevel=6) if len(raw) >= _GZIP_MIN_BYTES else None
 
 

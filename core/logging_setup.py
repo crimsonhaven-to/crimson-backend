@@ -7,9 +7,8 @@ working. ``LOG_FORMAT=json`` emits one object per line.
 
 from __future__ import annotations
 
+import json
 import logging
-
-import orjson
 
 from core import request_id
 from core.config import get_settings
@@ -75,7 +74,9 @@ class JsonFormatter(logging.Formatter):
             if key not in _STANDARD_ATTRS and not key.startswith("_"):
                 payload[key] = value
         try:
-            return orjson.dumps(payload, default=str).decode("utf-8")
+            return json.dumps(
+                payload, default=str, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+            )
         except Exception:
             return super().format(record)
 

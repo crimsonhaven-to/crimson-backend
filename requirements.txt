@@ -4,7 +4,6 @@ fastapi==0.162.0
 # [standard] adds uvloop and httptools, a free throughput win for this I/O-bound app.
 uvicorn[standard]==0.54.0
 httpx==0.28.1
-orjson==3.13.0
 # Used by the scrapers and the private source overlay to pass Cloudflare's TLS fingerprint checks.
 curl_cffi==0.17.0
 python-dotenv==1.2.4

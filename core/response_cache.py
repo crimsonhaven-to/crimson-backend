@@ -6,11 +6,10 @@ read-mostly and TTL-bounded, so no cross-replica invalidation is needed.
 """
 
 import asyncio
+import json
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional
-
-import orjson
 
 from core import metrics
 from core.bounded_cache import BoundedCache
@@ -54,7 +53,7 @@ def _read(cache_key: str) -> Optional[Dict]:
             "SELECT response_json FROM api_cache WHERE cache_key = %s AND expires_at > %s",
             (cache_key, _utcnow_iso()),
         ).fetchone()
-        return orjson.loads(row["response_json"]) if row else None
+        return json.loads(row["response_json"]) if row else None
 
 
 def _write(cache_key: str, payload: str, expires_at: str) -> None:
@@ -89,7 +88,8 @@ async def set_cached_response(cache_key: str, data: object, ttl_seconds: int = C
         datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(seconds=ttl_seconds)
     ).isoformat()
     try:
-        await asyncio.to_thread(_write, cache_key, orjson.dumps(data).decode("utf-8"), expires_at)
+        payload = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        await asyncio.to_thread(_write, cache_key, payload, expires_at)
     except Exception as e:
         logger.error(f"Cache storage error for key {cache_key}: {e}")
 

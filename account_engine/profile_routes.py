@@ -59,6 +59,8 @@ async def put_preferences(request: Request, user: dict = Depends(require_user)):
         raise HTTPException(status_code=413, detail="Preferences payload too large")
     try:
         data = json.loads(raw or b"{}")
+        # Python reads NaN and Infinity, but no JSON response can carry them back.
+        json.dumps(data, allow_nan=False)
     except ValueError:
         data = None
     if not isinstance(data, dict):
