@@ -51,6 +51,9 @@ EVENT_TYPES = (
     "email_linked",             # a mnemonic account added an email and password
     "encryption_key_created",   # the owner made a new message encryption key
     "encryption_unlocks_changed",  # the owner added or replaced a way to unlock that key
+    "device_pair_started",      # a TV started a device-code pairing request
+    "device_pair_approved",     # a member approved a TV pairing code
+    "device_pair_completed",    # the TV claimed its approved pairing session
 )
 
 # 'failure' marks every denial, which is the attack signal; 'info' is for
@@ -396,6 +399,8 @@ USER_VISIBLE_EVENTS = (
     "email_linked",
     "encryption_key_created",
     "encryption_unlocks_changed",
+    "device_pair_approved",
+    "device_pair_completed",
 )
 
 

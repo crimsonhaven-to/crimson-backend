@@ -39,6 +39,11 @@ PUBLIC_ROUTES = {
     ("GET", "/lumi"),
 
     ("POST", "/auth/challenge"),
+    # TV device-code pairing: start and token poll are unauthenticated; approve
+    # lives here for path grouping and enforces Depends(require_user) itself.
+    ("POST", "/auth/device/approve"),
+    ("POST", "/auth/device/start"),
+    ("POST", "/auth/device/token"),
     ("POST", "/auth/email/forgot"),
     ("POST", "/auth/email/login"),
     ("POST", "/auth/email/register"),

@@ -14,6 +14,7 @@ from account_engine import (
     admin_routes as account_admin,
     auth_routes,
     avatar_routes,
+    device_routes,
     key_routes,
     library_routes,
     profile_routes,
@@ -100,6 +101,7 @@ app.add_exception_handler(Exception, errors.unhandled_exception_handler)
 
 for module in (
     auth_routes,
+    device_routes,
     profile_routes,
     avatar_routes,
     key_routes,

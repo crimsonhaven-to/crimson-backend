@@ -10,6 +10,7 @@ database leak cannot be replayed. Timestamps are ISO-8601 TEXT in UTC, so the
 import hashlib
 import json
 import logging
+import re
 import secrets
 from datetime import timedelta
 from typing import Dict, List, Optional, Tuple
@@ -25,6 +26,13 @@ SESSION_TTL = timedelta(days=30)
 CHALLENGE_TTL = timedelta(minutes=5)
 VERIFY_TOKEN_TTL = timedelta(hours=24)
 RESET_TOKEN_TTL = timedelta(hours=1)
+DEVICE_PAIR_TTL = timedelta(seconds=600)
+DEVICE_PAIR_POLL_INTERVAL = 5
+# Unambiguous uppercase characters (no 0/O or 1/I) for manual entry on a phone.
+DEVICE_USER_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+DEVICE_USER_CODE_LENGTH = 8
+MAX_DEVICE_NAME_LEN = 100
+_DEVICE_CODE_CREATE_RETRIES = 5
 
 # Soft caps: without them an account could insert unbounded distinct item_keys.
 # Updates to existing keys always pass; only growth is capped.
@@ -42,6 +50,36 @@ class QuotaExceeded(Exception):
 
 def _hash_token(raw: str) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def normalize_user_code(raw: str) -> Optional[str]:
+    """Strip whitespace and hyphens, uppercase, and validate against the
+    unambiguous 8-character alphabet. Returns None when malformed."""
+    cleaned = re.sub(r"[\s-]+", "", (raw or "")).upper()
+    if len(cleaned) != DEVICE_USER_CODE_LENGTH:
+        return None
+    if any(ch not in DEVICE_USER_CODE_ALPHABET for ch in cleaned):
+        return None
+    return cleaned
+
+
+def format_user_code(normalized: str) -> str:
+    """Format an 8-character normalized user code as XXXX-XXXX for display."""
+    return f"{normalized[:4]}-{normalized[4:]}"
+
+
+def format_device_session_ua(
+    device_name: Optional[str], user_agent: Optional[str]
+) -> str:
+    """Build a recognisable user_agent for the account's active sessions list."""
+    name = (device_name or "").strip()[:MAX_DEVICE_NAME_LEN]
+    ua = (user_agent or "").strip()
+    if name:
+        prefix = name if "android tv" in name.lower() else f"{name} (Android TV)"
+    else:
+        prefix = "Android TV"
+    combined = f"{prefix}: {ua}" if ua else prefix
+    return combined[:300]
 
 
 def _public_session_id(token_hash: str) -> str:
@@ -897,9 +935,202 @@ class AccountStore:
             )
             return cur.rowcount > 0
 
+    def create_device_pairing(
+        self,
+        device_name: Optional[str] = None,
+        user_agent: Optional[str] = None,
+        ip: Optional[str] = None,
+    ) -> Tuple[str, str, str]:
+        """Create a short-lived device pairing row. Only SHA-256 hashes of the
+        device_code and normalized user_code are stored. Returns
+        (device_code, formatted_user_code, expires_at_iso)."""
+        clean_name = (device_name or "").strip()[:MAX_DEVICE_NAME_LEN] or None
+        clean_ua = (user_agent or "").strip()[:300] or None
+        clean_ip = (ip or "").strip()[:64] or None
+        for _ in range(_DEVICE_CODE_CREATE_RETRIES):
+            device_code = secrets.token_urlsafe(32)
+            raw_user_code = "".join(
+                secrets.choice(DEVICE_USER_CODE_ALPHABET) for _ in range(DEVICE_USER_CODE_LENGTH)
+            )
+            now = utc_now()
+            expires_at = now + DEVICE_PAIR_TTL
+            try:
+                with get_connection() as conn:
+                    conn.execute(
+                        """
+                        INSERT INTO device_pairings
+                            (device_code_hash, user_code_hash, device_name, user_agent, ip,
+                             created_at, expires_at)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s)
+                        """,
+                        (
+                            _hash_token(device_code),
+                            _hash_token(raw_user_code),
+                            clean_name,
+                            clean_ua,
+                            clean_ip,
+                            now,
+                            expires_at,
+                        ),
+                    )
+            except psycopg.errors.UniqueViolation:
+                continue
+            return device_code, format_user_code(raw_user_code), expires_at.isoformat()
+        raise RuntimeError("Could not generate a unique device pairing code")
+
+    def approve_device_pairing(
+        self, user_code: str, user_id: int
+    ) -> Tuple[str, Optional[str]]:
+        """Approve a pending, unexpired, unconsumed pairing for ``user_id``.
+
+        Returns ``(status, device_name)`` where ``status`` is one of
+        ``'approved'``, ``'invalid'``, ``'already_approved'`` or ``'not_found'``.
+        """
+        normalized = normalize_user_code(user_code)
+        if normalized is None:
+            return "invalid", None
+        code_hash = _hash_token(normalized)
+        now = utc_now()
+        with get_connection() as conn:
+            row = conn.execute(
+                """
+                UPDATE device_pairings
+                   SET approved_at = %s, approved_by = %s
+                 WHERE user_code_hash = %s
+                   AND approved_at IS NULL
+                   AND consumed_at IS NULL
+                   AND expires_at > %s
+                RETURNING device_name
+                """,
+                (now, user_id, code_hash, now),
+            ).fetchone()
+            if row is not None:
+                return "approved", row.get("device_name")
+            existing = conn.execute(
+                """
+                SELECT expires_at, approved_at, consumed_at
+                FROM device_pairings
+                WHERE user_code_hash = %s
+                """,
+                (code_hash,),
+            ).fetchone()
+            if (
+                existing is not None
+                and existing["consumed_at"] is None
+                and existing["expires_at"] > now
+                and existing["approved_at"] is not None
+            ):
+                return "already_approved", None
+            return "not_found", None
+
+    def claim_device_pairing(self, device_code: str) -> Optional[Dict]:
+        """Poll or atomically claim a device pairing.
+
+        Returns ``{'status': 'pending'}`` while awaiting approval, an approved
+        session payload once atomically consumed and paired with a new session in
+        the same transaction, or ``None`` if unknown, expired or already used.
+        """
+        if not device_code or not device_code.strip():
+            return None
+        code_hash = _hash_token(device_code)
+        now = utc_now()
+        with get_connection() as conn:
+            # Lock the row so concurrent polls and approval cannot race into a
+            # double session or a spurious 410 mid-approval.
+            row = conn.execute(
+                """
+                SELECT id, device_name, user_agent, ip, expires_at,
+                       approved_at, approved_by, consumed_at
+                FROM device_pairings
+                WHERE device_code_hash = %s
+                FOR UPDATE
+                """,
+                (code_hash,),
+            ).fetchone()
+            if row is None or row["consumed_at"] is not None or row["expires_at"] <= now:
+                return None
+            if row["approved_at"] is None or row["approved_by"] is None:
+                return {"status": "pending"}
+
+            cur = conn.execute(
+                """
+                UPDATE device_pairings
+                   SET consumed_at = %s
+                 WHERE id = %s AND consumed_at IS NULL
+                """,
+                (now, row["id"]),
+            )
+            if cur.rowcount == 0:
+                return None
+
+            account = conn.execute(
+                """
+                SELECT user_id, label, email, public_key, username
+                FROM accounts
+                WHERE user_id = %s
+                """,
+                (row["approved_by"],),
+            ).fetchone()
+            if account is None:
+                return None
+
+            raw_token = secrets.token_urlsafe(32)
+            now_iso = now.isoformat()
+            session_expires = (now + SESSION_TTL).isoformat()
+            session_ua = format_device_session_ua(row["device_name"], row["user_agent"])
+            session_ip = row["ip"] or None
+            conn.execute(
+                """
+                INSERT INTO sessions (token_hash, user_id, created_at, expires_at,
+                                      user_agent, ip, last_seen_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    _hash_token(raw_token),
+                    account["user_id"],
+                    now_iso,
+                    session_expires,
+                    session_ua,
+                    session_ip,
+                    now_iso,
+                ),
+            )
+            conn.execute(
+                "UPDATE accounts SET last_login_at = %s WHERE user_id = %s",
+                (now_iso, account["user_id"]),
+            )
+            return {
+                "status": "approved",
+                "session_token": raw_token,
+                "expires_at": session_expires,
+                "user": {
+                    "user_id": account["user_id"],
+                    "label": account["label"],
+                    "email": account["email"],
+                    "public_key": account["public_key"],
+                    "username": account["username"],
+                },
+                "device_name": row["device_name"],
+            }
+
+    def purge_device_pairings(self) -> int:
+        """Drop expired or consumed device pairings. Returns rows removed."""
+        now = utc_now()
+        with get_connection() as conn:
+            if not conn.execute(
+                "SELECT to_regclass('public.device_pairings') AS t"
+            ).fetchone()["t"]:
+                return 0
+            cur = conn.execute(
+                "DELETE FROM device_pairings WHERE expires_at <= %s OR consumed_at IS NOT NULL",
+                (now,),
+            )
+            return cur.rowcount or 0
+
     def purge_expired(self) -> None:
-        """Drop expired sessions, challenges, email tokens and old watch events."""
-        now = utc_now_iso()
+        """Drop expired sessions, challenges, email tokens, device pairings and old watch events."""
+        now_dt = utc_now()
+        now = now_dt.isoformat()
         with get_connection() as conn:
             conn.execute("DELETE FROM sessions WHERE expires_at <= %s", (now,))
             conn.execute("DELETE FROM challenges WHERE expires_at <= %s", (now,))
@@ -910,7 +1141,13 @@ class AccountStore:
             if conn.execute("SELECT to_regclass('public.watch_events') AS t").fetchone()["t"]:
                 conn.execute(
                     "DELETE FROM watch_events WHERE watched_on < %s",
-                    ((utc_now() - timedelta(days=WATCH_EVENTS_RETENTION_DAYS)).date(),),
+                    ((now_dt - timedelta(days=WATCH_EVENTS_RETENTION_DAYS)).date(),),
+                )
+            # Same guard for device_pairings (migration 021).
+            if conn.execute("SELECT to_regclass('public.device_pairings') AS t").fetchone()["t"]:
+                conn.execute(
+                    "DELETE FROM device_pairings WHERE expires_at <= %s OR consumed_at IS NOT NULL",
+                    (now_dt,),
                 )
 
 

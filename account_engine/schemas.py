@@ -73,6 +73,51 @@ class ResetPasswordRequest(BaseModel):
     password: str
 
 
+# --- device-code pairing (Android TV) ---------------------------------------
+class DeviceStartRequest(BaseModel):
+    device_name: Optional[str] = Field(default=None, max_length=100)
+
+
+class DeviceStartResponse(BaseModel):
+    device_code: str
+    user_code: str
+    expires_in: int
+    interval: int
+    verification_uri: str
+    verification_uri_complete: str
+
+
+class DeviceTokenRequest(BaseModel):
+    device_code: str
+
+
+class DevicePairedUser(BaseModel):
+    user_id: int
+    label: Optional[str] = None
+    email: Optional[str] = None
+    public_key: Optional[str] = None
+    username: Optional[str] = None
+
+
+class DeviceTokenPendingResponse(BaseModel):
+    status: Literal["pending"] = "pending"
+
+
+class DeviceTokenApprovedResponse(BaseModel):
+    status: Literal["approved"] = "approved"
+    session_token: str
+    expires_at: str
+    user: DevicePairedUser
+
+
+class DeviceApproveRequest(BaseModel):
+    user_code: str
+
+
+class DeviceApproveResponse(BaseModel):
+    status: Literal["approved"] = "approved"
+
+
 # --- profile ------------------------------------------------------------------
 class UsernameIn(BaseModel):
     # Empty or null clears it, falling back to a generic greeting.
